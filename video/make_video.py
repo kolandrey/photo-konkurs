@@ -41,8 +41,8 @@ RED = (197, 48, 48)
 
 # Сцены: (начало, конец)
 # (сцены подогнаны под длину озвучки video/voice/*.mp3)
-S = {'title': (0, 6.3), 'partners': (6, 14.3), 'noms': (14, 23.8), 'how': (23.5, 41.3),
-     'rounds': (41, 53.3), 'cta': (53, DUR)}
+S = {'title': (0, 6.3), 'partners': (6, 14.3), 'noms': (14, 23.8), 'how': (23.5, 42.6),
+     'rounds': (42.3, 54.3), 'cta': (54, DUR)}
 FADE = 0.6
 
 
@@ -615,6 +615,10 @@ def synth_music(path, dur):
 
 
 # ---------------------------------------------------------------- сборка
+MUSIC_VOL = 0.45  # громкость музыки из библиотеки (до приглушения под голосом)
+SFX_VOL = 0.6  # эффекты: ~ −5 dB (KIT K4.1)
+
+
 def main():
     global PHONE, PHOTOS, LOGO_P, LOGO_T
     ap = argparse.ArgumentParser()
@@ -645,8 +649,13 @@ def main():
             frame(s).convert('RGB').save(OUT_DIR / f'preview_{s:05.1f}.jpg', quality=85)
         return
 
+    # музыка из библиотеки «Библейских историй» и звуки анимации (video/sound.py), иначе синтезированная музыка
+    bed, sfx = OUT_DIR / 'music_bed.wav', OUT_DIR / 'sfx.wav'
     music = OUT_DIR / 'music.wav'
-    synth_music(music, DUR)
+    if bed.exists():
+        music = bed
+    else:
+        synth_music(music, DUR)
     silent = OUT_DIR / '_silent.mp4'
     cmd = ['ffmpeg', '-y', '-loglevel', 'error', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', f'{W}x{H}', '-r', str(FPS),
            '-i', '-', '-c:v', 'libx264', '-preset', 'medium', '-crf', '21', '-pix_fmt', 'yuv420p', str(silent)]
@@ -664,17 +673,25 @@ def main():
     final = OUT_DIR / 'presentation.mp4'
     if args.voice:
         # голос уже разложен по сценам (video/voice.py); музыка тише и приглушается под речью (KIT K4.1)
-        filt = ('[1:a]volume=0.42[m];[2:a]loudnorm=I=-16:TP=-1.5:LRA=11,aresample=44100,asplit[v1][v2];'
-                '[m][v1]sidechaincompress=threshold=0.02:ratio=6:attack=30:release=500[d];'
-                '[d][v2]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.89[a]')
+        mvol = MUSIC_VOL if music == bed else 0.42
+        filt = (f'[1:a]volume={mvol}[m];[2:a]highpass=f=70,loudnorm=I=-16:TP=-1.5:LRA=11,aresample=44100,asplit=3[v1][v2][v3];'
+                '[m][v1]sidechaincompress=threshold=0.02:ratio=6:attack=30:release=500[d];')
+        extra = []
+        if sfx.exists():
+            extra = ['-i', str(sfx)]
+            filt += (f'[3:a]volume={SFX_VOL}[f0];[f0][v3]sidechaincompress=threshold=0.03:ratio=2:release=250[f];'
+                     '[d][v2][f]amix=inputs=3:duration=first:normalize=0,loudnorm=I=-14:TP=-1.5:LRA=11,aresample=44100,alimiter=limit=0.8:level=0[a]')
+        else:
+            filt += '[v3]anullsink;[d][v2]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.89:level=0[a]'
         subprocess.run(['ffmpeg', '-y', '-loglevel', 'error', '-i', str(silent), '-i', str(music), '-i', args.voice,
-                        '-filter_complex', filt, '-map', '0:v', '-map', '[a]', '-c:v', 'copy', '-c:a', 'aac', '-b:a', '160k',
+                        *extra, '-filter_complex', filt, '-map', '0:v', '-map', '[a]', '-c:v', 'copy', '-c:a', 'aac', '-b:a', '160k',
                         '-movflags', '+faststart', '-shortest', str(final)], check=True)
     else:
         subprocess.run(['ffmpeg', '-y', '-loglevel', 'error', '-i', str(silent), '-i', str(music), '-c:v', 'copy',
                         '-c:a', 'aac', '-b:a', '160k', '-movflags', '+faststart', '-shortest', str(final)], check=True)
     silent.unlink()
-    music.unlink()
+    if music != bed:
+        music.unlink()
     print('Готово:', final)
 
 
