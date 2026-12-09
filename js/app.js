@@ -1,4 +1,4 @@
-import { api, isDemo, aggregate } from './api.js?v=20261209l';
+import { api, isDemo, aggregate } from './api.js?v=20261209m';
 
 // ============================================================ утилиты
 const $ = (s, r = document) => r.querySelector(s);
@@ -193,10 +193,10 @@ const PARTNERS_HTML = `<section class="partners">
     <figure class="partner"><img src="img/pletnevo.webp" alt="Усадьба Плетнёво" loading="lazy">
       <figcaption><b>Усадьба Плетнёво</b><span>фермерское хозяйство</span></figcaption></figure>
     <div class="partners-amp">✦</div>
-    <figure class="partner"><img src="img/troitsa.webp?v=20261209l" alt="Троицкий храм в Троице" loading="lazy">
+    <figure class="partner"><img src="img/troitsa.webp?v=20261209m" alt="Троицкий храм в Троице" loading="lazy">
       <figcaption><b>Троицкий храм</b><span>село Троица</span></figcaption></figure>
     <div class="partners-amp">✦</div>
-    <figure class="partner"><img src="img/dk.webp?v=20261209l" alt="Троицкий Дом культуры" loading="lazy">
+    <figure class="partner"><img src="img/dk.webp?v=20261209m" alt="Троицкий Дом культуры" loading="lazy">
       <figcaption><b>Троицкий Дом культуры</b><span>село Троица</span></figcaption></figure>
   </div></section>`;
 async function pageHome() {
@@ -876,6 +876,56 @@ function adminImport({ pass, st, el }) {
     <button class="btn big" id="go" disabled>Загрузить</button>
     <pre id="log" class="log hidden"></pre></div>`;
 
+  // ---- резервная копия и откат загрузки
+  el.insertAdjacentHTML('afterbegin', `<div class="card backup-box"><h2>💾 Резервная копия</h2>
+    <p>Перед загрузкой пачкой скачайте копию — если результат не понравится, сайт удалит всё, что добавили после неё.
+      <small class="muted">В копии есть контакты участников — не пересылайте её посторонним.</small></p>
+    <p><button class="btn" id="bkSave">💾 Скачать резервную копию</button>
+      <label class="btn ghost file-btn">↩ Откатить к копии…<input type="file" id="bkLoad" accept=".json,application/json" hidden></label></p>
+    <pre id="bkLog" class="log hidden"></pre></div>`);
+  $('#bkSave').onclick = async () => {
+    try {
+      const data = await api.adminState(pass);
+      const now = new Date();
+      const stamp = now.toISOString().slice(0, 16).replace('T', '_').replace(':', '-');
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([JSON.stringify({ backup_of: 'photo-konkurs', saved_at: now.toISOString(), ...data }, null, 1)], { type: 'application/json' }));
+      a.download = `konkurs-kopiya_${stamp}.json`;
+      a.click();
+      toast(`Копия сохранена: работ ${data.works.length}`);
+    } catch (e) { showErr(e); }
+  };
+  $('#bkLoad').onchange = async (ev) => {
+    const f = ev.target.files[0]; ev.target.value = '';
+    if (!f) return;
+    try {
+      const bk = JSON.parse(await f.text());
+      if (bk.backup_of !== 'photo-konkurs' || !Array.isArray(bk.works)) throw new Error('Это не резервная копия конкурса');
+      const cur = await api.adminState(pass);
+      const had = new Set(bk.works.map((w) => w.id));
+      const hadNom = new Set((bk.nominations || []).map((n) => n.id));
+      const extra = cur.works.filter((w) => !had.has(w.id));
+      const extraNoms = cur.nominations.filter((n) => !hadNom.has(n.id));
+      const when = new Date(bk.saved_at).toLocaleString('ru-RU');
+      if (!extra.length && !extraNoms.length) { toast(`С момента копии (${when}) ничего не добавлено`); return; }
+      if (!confirm(`Откат к копии от ${when}.\n\nБудут удалены работы, добавленные после неё: ${extra.length}` +
+        (extra.length ? ` (№${extra.map((w) => w.id).join(', №')})` : '') +
+        (extraNoms.length ? `\nи новые номинации: ${extraNoms.map((n) => '«' + n.title + '»').join(', ')}` : '') +
+        `\n\nРаботы, которые были в копии, не затрагиваются. Продолжить?`)) return;
+      const log = $('#bkLog'); log.classList.remove('hidden'); log.textContent = '';
+      for (const w of extra) {
+        try { await api.adminDeleteWork(pass, w.id); log.textContent += `✔ удалена №${w.id} ${w.author}\n`; }
+        catch (e) { log.textContent += `✖ №${w.id}: ${e.message}\n`; }
+      }
+      for (const n of extraNoms) {
+        try { await api.adminDeleteNomination(pass, n.id); log.textContent += `✔ удалена номинация «${n.title}»\n`; }
+        catch (e) { log.textContent += `✖ номинация «${n.title}»: ${e.message}\n`; }
+      }
+      log.textContent += 'Готово — откат выполнен.';
+      toast('Откат выполнен');
+    } catch (e) { showErr(e); }
+  };
+
   $('#tpl').onclick = (e) => {
     e.preventDefault();
     downloadCsv('obrazec.csv', [['номер', 'автор', 'возраст', 'группа', 'номинация', 'название', 'описание', 'контакт'],
@@ -945,7 +995,9 @@ function adminImport({ pass, st, el }) {
 
   $('#go').onclick = async () => {
     const todo = plan.filter((p) => p.files.length);
-    if (!confirm(`Загрузить ${todo.length} работ?`)) return;
+    if (!confirm(`Загрузить ${todo.length} работ?
+
+Если ещё не скачали резервную копию (кнопка «💾» вверху) — нажмите «Отмена» и скачайте.`)) return;
     $('#go').disabled = true;
     const log = $('#log'); log.classList.remove('hidden'); log.textContent = '';
     const bar = $('#ip'); bar.classList.remove('hidden');

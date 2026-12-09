@@ -232,3 +232,4 @@ body.bare main { padding: 8px; } body.bare footer { display: none; }
 .partners.tiny .partner figcaption b { font-size: .85rem; }
 .partners.tiny .partner figcaption span { font-size: .72rem; }
 .partners.tiny .partners-amp { display: none; }
+.file-btn { cursor: pointer; } .backup-box { border: 1px dashed #b8975a; }
