@@ -20,7 +20,7 @@ from PIL import Image, ImageDraw, ImageFilter, ImageFont
 ROOT = Path(__file__).resolve().parent.parent
 OUT_DIR = ROOT / 'video'
 W, H, FPS = 1080, 1920, 30
-DUR = 56.0
+DUR = 60.0
 # Адрес сайта в ролике не показываем (домен ещё может поменяться).
 SITE = 'сайт фотоконкурса'
 CTA = 'Подайте работу на сайте конкурса'
@@ -40,8 +40,9 @@ SOFT = (122, 117, 109)
 RED = (197, 48, 48)
 
 # Сцены: (начало, конец)
-S = {'title': (0, 6.3), 'partners': (6, 14.3), 'noms': (14, 22.3), 'how': (22, 40.3),
-     'rounds': (40, 49.3), 'cta': (49, DUR)}
+# (сцены подогнаны под длину озвучки video/voice/*.mp3)
+S = {'title': (0, 6.3), 'partners': (6, 14.3), 'noms': (14, 23.8), 'how': (23.5, 41.3),
+     'rounds': (41, 53.3), 'cta': (53, DUR)}
 FADE = 0.6
 
 
@@ -298,13 +299,8 @@ def phone_screen(step, p, t):
             im.alpha_composite(with_alpha(tile, bp), (int(px), int(py)))
         if step == 1:  # палец нажимает
             fp = clamp((p - 0.35) / 0.3)
-            put_finger(im, sw / 2 + 110, 385 + 140 * (1 - ease(fp)), clamp(p * 3) * (1 - clamp((p - 0.85) / 0.15)),
-                       clamp((p - 0.6) / 0.1) * (1 - clamp((p - 0.75) / 0.1)))
-            if p > 0.6:
-                ring = Image.new('RGBA', (220, 220), (0, 0, 0, 0))
-                rr = 40 + 160 * clamp((p - 0.6) / 0.3)
-                ImageDraw.Draw(ring).ellipse((110 - rr / 2, 110 - rr / 2, 110 + rr / 2, 110 + rr / 2), outline=GOLD + (255,), width=5)
-                put(im, ring, sw / 2, 380, 1 - clamp((p - 0.6) / 0.35))
+            put_finger(im, sw / 2 + 70, 380, clamp((p - 0.3) / 0.15) * (1 - clamp((p - 0.85) / 0.15)),
+                       clamp((p - 0.6) / 0.25))
         return im
     # форма подачи
     d.text((32, y), 'Подать работу', font=font(SERIF_B, 36), fill=BROWN)
@@ -341,8 +337,8 @@ def phone_screen(step, p, t):
     put(im, text_img('Отправить работу', SANS_B, 34, (255, 255, 255)), sw / 2, fy + 46)
     if step == 4:
         fp = clamp(p / 0.25)
-        put_finger(im, sw / 2 + 120, fy + 50 + 120 * (1 - ease(fp)), clamp(p * 4) * (1 - clamp((p - 0.4) / 0.15)),
-                   clamp((p - 0.25) / 0.08))
+        put_finger(im, sw / 2 + 80, fy + 46, clamp((p - 0.05) / 0.1) * (1 - clamp((p - 0.4) / 0.1)),
+                   clamp((p - 0.2) / 0.2))
         if p > 0.35:  # окно «работа принята»
             a = ease((p - 0.35) / 0.2)
             veil = Image.new('RGBA', (sw, sh), (40, 30, 20, int(110 * a)))
@@ -413,12 +409,20 @@ def finger():
 
 
 def put_finger(im, tx, ty, a, press=0.0):
-    """Кладёт руку так, чтобы кончик пальца оказался в (tx, ty)."""
-    f = finger()
-    sc = 0.62 * (1 - 0.05 * press)
-    cx = tx - (FINGER_TIP[0] - f.width / 2) * sc
-    cy = ty - (FINGER_TIP[1] - f.height / 2) * sc
-    put(im, f, cx, cy, a, sc)
+    """Точка касания, как на сенсорном экране: полупрозрачный кружок, при нажатии темнеет и расходится волной."""
+    if a <= 0.01:
+        return
+    s = 200
+    dot = Image.new('RGBA', (s, s), (0, 0, 0, 0))
+    d = ImageDraw.Draw(dot)
+    c = s / 2
+    r = 34 * (1 - 0.12 * press)
+    if press > 0:  # волна от касания
+        rr = r + 60 * press
+        d.ellipse((c - rr, c - rr, c + rr, c + rr), outline=(255, 255, 255, int(200 * (1 - press))), width=5)
+    d.ellipse((c - r - 3, c - r - 3, c + r + 3, c + r + 3), fill=(40, 30, 20, int(60 + 60 * press)))
+    d.ellipse((c - r, c - r, c + r, c + r), fill=(255, 255, 255, int(150 + 60 * press)))
+    put(im, dot, tx, ty, a)
 
 
 # ---------------------------------------------------------------- сцены
@@ -651,7 +655,7 @@ def main():
     for i in range(total):
         img = frame(i / FPS).convert('RGB')
         proc.stdin.write(img.tobytes())
-        if i == int(15.5 * FPS):
+        if i == int(16 * FPS):
             img.save(OUT_DIR / 'poster.jpg', quality=85)
         if i % 150 == 0:
             print(f'{i}/{total}', file=sys.stderr, flush=True)
@@ -659,9 +663,10 @@ def main():
 
     final = OUT_DIR / 'presentation.mp4'
     if args.voice:
-        filt = ('[1:a]volume=1.0[m];[2:a]volume=1.6,adelay=600|600,asplit[v1][v2];'
-                '[m][v1]sidechaincompress=threshold=0.03:ratio=8:attack=20:release=400[d];'
-                '[d][v2]amix=inputs=2:duration=first:normalize=0[a]')
+        # голос уже разложен по сценам (video/voice.py); музыка тише и приглушается под речью (KIT K4.1)
+        filt = ('[1:a]volume=0.42[m];[2:a]loudnorm=I=-16:TP=-1.5:LRA=11,aresample=44100,asplit[v1][v2];'
+                '[m][v1]sidechaincompress=threshold=0.02:ratio=6:attack=30:release=500[d];'
+                '[d][v2]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.89[a]')
         subprocess.run(['ffmpeg', '-y', '-loglevel', 'error', '-i', str(silent), '-i', str(music), '-i', args.voice,
                         '-filter_complex', filt, '-map', '0:v', '-map', '[a]', '-c:v', 'copy', '-c:a', 'aac', '-b:a', '160k',
                         '-movflags', '+faststart', '-shortest', str(final)], check=True)
