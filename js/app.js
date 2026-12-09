@@ -1,4 +1,4 @@
-import { api, isDemo, aggregate } from './api.js?v=20261209b';
+import { api, isDemo, aggregate } from './api.js?v=20261209c';
 
 // ============================================================ утилиты
 const $ = (s, r = document) => r.querySelector(s);
@@ -186,7 +186,7 @@ const PARTNERS_HTML = `<section class="partners">
     <figure class="partner"><img src="img/pletnevo.webp" alt="Усадьба Плетнёво" loading="lazy">
       <figcaption><b>Усадьба Плетнёво</b><span>фермерское хозяйство</span></figcaption></figure>
     <div class="partners-amp">✦</div>
-    <figure class="partner"><img src="img/troitsa.webp" alt="Троицкий храм в Троице" loading="lazy">
+    <figure class="partner"><img src="img/troitsa.webp?v=20261209c" alt="Троицкий храм в Троице" loading="lazy">
       <figcaption><b>Троицкий храм</b><span>село Троица</span></figcaption></figure>
   </div></section>`;
 async function pageHome() {
