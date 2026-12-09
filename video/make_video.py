@@ -298,7 +298,8 @@ def phone_screen(step, p, t):
             im.alpha_composite(with_alpha(tile, bp), (int(px), int(py)))
         if step == 1:  # палец нажимает
             fp = clamp((p - 0.35) / 0.3)
-            put(im, finger(), sw / 2 + 150, 440 + 120 * (1 - ease(fp)), clamp(p * 3) * (1 - clamp((p - 0.85) / 0.15)))
+            put_finger(im, sw / 2 + 110, 385 + 140 * (1 - ease(fp)), clamp(p * 3) * (1 - clamp((p - 0.85) / 0.15)),
+                       clamp((p - 0.6) / 0.1) * (1 - clamp((p - 0.75) / 0.1)))
             if p > 0.6:
                 ring = Image.new('RGBA', (220, 220), (0, 0, 0, 0))
                 rr = 40 + 160 * clamp((p - 0.6) / 0.3)
@@ -340,7 +341,8 @@ def phone_screen(step, p, t):
     put(im, text_img('Отправить работу', SANS_B, 34, (255, 255, 255)), sw / 2, fy + 46)
     if step == 4:
         fp = clamp(p / 0.25)
-        put(im, finger(), sw / 2 + 120, fy + 90 + 100 * (1 - ease(fp)), clamp(p * 4) * (1 - clamp((p - 0.4) / 0.15)))
+        put_finger(im, sw / 2 + 120, fy + 50 + 120 * (1 - ease(fp)), clamp(p * 4) * (1 - clamp((p - 0.4) / 0.15)),
+                   clamp((p - 0.25) / 0.08))
         if p > 0.35:  # окно «работа принята»
             a = ease((p - 0.35) / 0.2)
             veil = Image.new('RGBA', (sw, sh), (40, 30, 20, int(110 * a)))
@@ -358,13 +360,65 @@ def phone_screen(step, p, t):
     return im
 
 
+FINGER_TIP = (118, 14)  # кончик указательного пальца на картинке finger()
+
+
 @lru_cache(None)
 def finger():
-    s = 150
-    im = Image.new('RGBA', (s, s), (0, 0, 0, 0)); d = ImageDraw.Draw(im)
-    d.ellipse((40, 10, 90, 60), fill=(240, 200, 170), outline=(150, 110, 80), width=3)
-    d.rounded_rectangle((40, 30, 90, 140), 25, fill=(240, 200, 170), outline=(150, 110, 80), width=3)
-    return im
+    """Рука с вытянутым указательным пальцем: ноготь, складки, тени."""
+    K = 3  # рисуем крупно и уменьшаем — края получаются гладкими
+    w, h = 260 * K, 420 * K
+    skin, dark, light = (238, 196, 160), (196, 142, 108), (250, 222, 196)
+    hand = Image.new('RGBA', (w, h), (0, 0, 0, 0))
+    d = ImageDraw.Draw(hand)
+    s = lambda *v: tuple(x * K for x in v)
+    ol = 3 * K
+    # ладонь и кулак
+    d.rounded_rectangle(s(70, 190, 250, 410), 70 * K, fill=skin, outline=dark, width=ol)
+    # большой палец, прижатый сбоку
+    d.rounded_rectangle(s(40, 235, 150, 300), 32 * K, fill=skin, outline=dark, width=ol)
+    d.arc(s(108, 250, 140, 290), 270, 90, fill=dark, width=2 * K)
+    # согнутые пальцы
+    for k, y in enumerate((200, 248, 296)):
+        d.rounded_rectangle(s(150 + k * 4, y, 248, y + 54), 26 * K, fill=skin, outline=dark, width=ol)
+        d.arc(s(205, y + 10, 240, y + 44), 300, 60, fill=dark, width=2 * K)
+    # указательный палец
+    d.rounded_rectangle(s(88, 4, 148, 250), 30 * K, fill=skin, outline=dark, width=ol)
+    # объём: светлая полоса посередине
+    mask = Image.new('L', (w, h), 0)  # маска размываем отдельно, иначе по краям появляется серый
+    ImageDraw.Draw(mask).rounded_rectangle(s(100, 24, 120, 228), 10 * K, fill=150)
+    hl = Image.new('RGBA', (w, h), light + (0,))
+    hl.putalpha(mask.filter(ImageFilter.GaussianBlur(7 * K)))
+    hand.alpha_composite(hl)
+    edge = Image.new('L', (w, h), 0)  # тень по правому краю пальца
+    ImageDraw.Draw(edge).rounded_rectangle(s(132, 30, 146, 240), 7 * K, fill=110)
+    sh_r = Image.new('RGBA', (w, h), dark + (0,))
+    sh_r.putalpha(edge.filter(ImageFilter.GaussianBlur(5 * K)))
+    hand.alpha_composite(sh_r)
+    d = ImageDraw.Draw(hand)
+    # ноготь
+    d.rounded_rectangle(s(99, 14, 137, 66), 17 * K, fill=(247, 214, 200), outline=(214, 160, 140), width=2 * K)
+    d.rounded_rectangle(s(103, 16, 133, 28), 8 * K, fill=(255, 244, 236))
+    # складки на суставах
+    for y in (112, 118, 178, 184):
+        d.arc(s(96, y - 8, 140, y + 8), 20, 160, fill=dark, width=2 * K)
+    hand = hand.resize((260, 420), Image.LANCZOS)
+    # мягкая тень
+    out = Image.new('RGBA', (300, 460), (0, 0, 0, 0))
+    sh = Image.new('RGBA', out.size, (0, 0, 0, 0))
+    sh.paste((60, 40, 25, 90), (14, 22), hand)
+    out = sh.filter(ImageFilter.GaussianBlur(10))
+    out.alpha_composite(hand, (0, 0))
+    return out
+
+
+def put_finger(im, tx, ty, a, press=0.0):
+    """Кладёт руку так, чтобы кончик пальца оказался в (tx, ty)."""
+    f = finger()
+    sc = 0.62 * (1 - 0.05 * press)
+    cx = tx - (FINGER_TIP[0] - f.width / 2) * sc
+    cy = ty - (FINGER_TIP[1] - f.height / 2) * sc
+    put(im, f, cx, cy, a, sc)
 
 
 # ---------------------------------------------------------------- сцены
