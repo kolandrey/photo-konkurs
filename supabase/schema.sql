@@ -104,6 +104,8 @@ create table if not exists votes (
   updated_at timestamptz not null default now(),
   primary key (juror_id, work_id, round)
 );
+alter table votes add column if not exists comment text not null default ''; -- комментарий члена жюри
+
 
 -- оценки версии 1 больше не используются
 drop function if exists jury_score(text, bigint, bigint, int, text);
@@ -300,7 +302,7 @@ begin
     'nominations', _nominations_json(),
     'works', _works_json(false, false, s.blind_judging, least(greatest(s.round, 1), 3)),
     'votes', (select coalesce(json_agg(json_build_object(
-                 'work_id', work_id, 'round', round, 'value', value)), '[]'::json)
+                 'work_id', work_id, 'round', round, 'value', value, 'comment', comment)), '[]'::json)
               from votes where juror_id = j.id)
   );
 end $$;
@@ -316,7 +318,7 @@ begin
   return json_build_object(
     'jurors', (select coalesce(json_agg(json_build_object('id', x.id, 'name', x.name) order by x.id), '[]'::json)
                from jurors x where x.id <> j.id),
-    'votes', (select coalesce(json_agg(json_build_object('juror_id', v.juror_id, 'work_id', v.work_id, 'value', v.value)), '[]'::json)
+    'votes', (select coalesce(json_agg(json_build_object('juror_id', v.juror_id, 'work_id', v.work_id, 'value', v.value, 'comment', v.comment)), '[]'::json)
               from votes v where v.round = least(greatest(s.round, 1), 3) and v.juror_id <> j.id));
 end $$;
 
@@ -358,6 +360,23 @@ begin
   on conflict (juror_id, work_id, round) do update set value = excluded.value, updated_at = now();
 end $$;
 
+-- Комментарий члена жюри к работе в текущем туре (например, почему «не проходит»).
+create or replace function jury_comment(p_token text, p_work bigint, p_text text) returns void
+language plpgsql security definer set search_path = public as $$
+declare j jurors; s settings; b text;
+begin
+  j := _juror(p_token);
+  select * into s from settings where id = 1;
+  b := _vote_block(s);
+  if b is not null then raise exception '%', b; end if;
+  if not exists (select 1 from works where id = p_work and status = 'approved' and not dq and reached >= s.round) then
+    raise exception 'Работа не участвует в % туре', s.round;
+  end if;
+  insert into votes (juror_id, work_id, round, comment, updated_at)
+  values (j.id, p_work, s.round, left(coalesce(p_text, ''), 2000), now())
+  on conflict (juror_id, work_id, round) do update set comment = excluded.comment, updated_at = now();
+end $$;
+
 -- ---------- Администратор ----------
 
 create or replace function admin_state(p_pass text) returns json
@@ -374,7 +393,7 @@ begin
     'works', _works_json(true, true, false, 0),
     'jurors', (select coalesce(json_agg(j order by j.id), '[]'::json) from jurors j),
     'votes', (select coalesce(json_agg(json_build_object(
-                'juror_id', juror_id, 'work_id', work_id, 'round', round, 'value', value)), '[]'::json) from votes)
+                'juror_id', juror_id, 'work_id', work_id, 'round', round, 'value', value, 'comment', comment)), '[]'::json) from votes)
   );
 end $$;
 
@@ -426,7 +445,11 @@ begin
       t := _threshold(s, r);
       update works w set reached = r + 1
       where w.status = 'approved' and not w.dq and w.reached = r
-        and (select count(*) filter (where v.value = 1) from votes v where v.work_id = w.id and v.round = r) >= t;
+        and (case when r = 1
+             -- 1 тур: выбывает, если «не проходит» больше, чем «проходит» (и если решений нет вовсе)
+             then (select count(*) filter (where v.value = 1) >= count(*) filter (where v.value = 0)
+                      and count(v.value) > 0 from votes v where v.work_id = w.id and v.round = 1)
+             else (select count(*) filter (where v.value = 1) from votes v where v.work_id = w.id and v.round = r) >= t end);
       get diagnostics moved = row_count;
     end if;
     update settings set round = r + 1, voting_open = false, round_date = null where id = 1;

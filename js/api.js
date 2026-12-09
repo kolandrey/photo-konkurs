@@ -157,14 +157,14 @@ function demoApi() {
       const min = Math.min(Math.max(db.settings.round, 1), 3);
       return { juror: { id: j.id, name: j.name }, settings: db.settings, vote_block: voteBlock(), nominations: sortedNoms(),
         works: approved().filter((w) => w.reached >= min).map((w) => strip(w, db.settings.blind_judging)),
-        votes: db.votes.filter((v) => v.juror_id === j.id).map(({ work_id, round, value }) => ({ work_id, round, value })) };
+        votes: db.votes.filter((v) => v.juror_id === j.id).map(({ work_id, round, value, comment }) => ({ work_id, round, value, comment: comment || '' })) };
     },
     jury_others(p) {
       const j = juror(p.p_token);
       if (db.settings.jury_see_others === false) return { jurors: [], votes: [] };
       const r = Math.min(Math.max(db.settings.round, 1), 3);
       return { jurors: db.jurors.filter((x) => x.id !== j.id).map(({ id, name }) => ({ id, name })),
-        votes: db.votes.filter((v) => v.round === r && v.juror_id !== j.id).map(({ juror_id, work_id, value }) => ({ juror_id, work_id, value })) };
+        votes: db.votes.filter((v) => v.round === r && v.juror_id !== j.id).map(({ juror_id, work_id, value, comment }) => ({ juror_id, work_id, value, comment: comment || '' })) };
     },
     jury_view(p) {
       const j = juror(p.p_token);
@@ -185,8 +185,18 @@ function demoApi() {
         if (r === 2 && v !== 1) fail('В этом туре можно поставить только «1»');
         if (r === 3 && (v < 1 || v > s.max_score)) fail(`Оценка должна быть от 1 до ${s.max_score}`);
       }
-      db.votes = db.votes.filter((x) => !(x.juror_id === j.id && x.work_id === p.p_work && x.round === r));
-      db.votes.push({ juror_id: j.id, work_id: p.p_work, round: r, value: v ?? null });
+      const old = db.votes.find((x) => x.juror_id === j.id && x.work_id === p.p_work && x.round === r);
+      if (old) old.value = v ?? null;
+      else db.votes.push({ juror_id: j.id, work_id: p.p_work, round: r, value: v ?? null, comment: '' });
+    },
+    jury_comment(p) {
+      const j = juror(p.p_token);
+      const b = voteBlock(); if (b) fail(b);
+      const r = db.settings.round;
+      if (!eligible(p.p_work)) fail(`Работа не участвует в ${r} туре`);
+      const old = db.votes.find((x) => x.juror_id === j.id && x.work_id === p.p_work && x.round === r);
+      if (old) old.comment = String(p.p_text || '').slice(0, 2000);
+      else db.votes.push({ juror_id: j.id, work_id: p.p_work, round: r, value: null, comment: String(p.p_text || '').slice(0, 2000) });
     },
     admin_state(p) {
       checkAdmin(p.p_pass);
@@ -214,8 +224,9 @@ function demoApi() {
         if (r < 3) {
           t = threshold(r);
           approved().filter((w) => w.reached === r && !w.dq).forEach((w) => {
-            const n = db.votes.filter((v) => v.work_id === w.id && v.round === r && v.value === 1).length;
-            if (n >= t) { w.reached = r + 1; moved++; }
+            const vs = db.votes.filter((v) => v.work_id === w.id && v.round === r);
+            const yes = vs.filter((v) => v.value === 1).length, no = vs.filter((v) => v.value === 0).length;
+            if (r === 1 ? yes + no > 0 && yes >= no : yes >= t) { w.reached = r + 1; moved++; }
           });
         }
         Object.assign(s, { round: r + 1, voting_open: false, round_date: null });
@@ -377,6 +388,7 @@ export const api = {
   juryState: (token) => impl.rpc('jury_state', { p_token: token }),
   juryOthers: (token) => impl.rpc('jury_others', { p_token: token }),
   juryView: (token, workId) => impl.rpc('jury_view', { p_token: token, p_work: workId }),
+  juryComment: (token, workId, text) => impl.rpc('jury_comment', { p_token: token, p_work: workId, p_text: text }),
   juryVote: (token, workId, value) => impl.rpc('jury_vote', { p_token: token, p_work: workId, p_value: value }),
   adminState: (pass) => impl.rpc('admin_state', { p_pass: pass }),
   adminSaveSettings: (pass, s) => impl.rpc('admin_save_settings', { p_pass: pass, p: s }),

@@ -181,3 +181,8 @@ body.bare main { padding: 8px; } body.bare footer { display: none; }
 .pass-btns { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .one-btn.no.on { background: var(--err); border-color: var(--err); color: #fff; }
 @media (max-width: 520px) { .pass-btns { grid-template-columns: 1fr; } }
+.jury-card.no { box-shadow: 0 0 0 3px var(--err), var(--shadow); background: #fff5f5; }
+.tile.no { outline: 3px solid var(--err); }
+.tile.no .badge { background: var(--err); }
+.comment { display: block; margin-top: 12px; }
+.comment textarea { margin-top: 4px; }

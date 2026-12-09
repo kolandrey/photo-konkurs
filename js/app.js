@@ -266,7 +266,7 @@ async function pageLive(embed) {
       ? `<span class="dot"></span><b>${roundTitle(R)}</b> — жюри голосует прямо сейчас`
       : `<b>${roundTitle(R)}</b>${st.vote_block && R >= 1 && R <= 3 ? ' · ' + esc(st.vote_block) : ''}`;
     $('#lrule', main).textContent = R >= 1 && R <= 2
-      ? `Чтобы пройти дальше, работе нужно голосов ${R === 1 ? '«проходит»' : '«1»'}: ${thresholdOf(s, st.jurors_count, R)} (всего в жюри: ${st.jurors_count}).`
+      ? (R === 1 ? 'Работа выбывает, если «не проходит» больше, чем «проходит».' : `Чтобы пройти дальше, работе нужно голосов «1»: ${thresholdOf(s, st.jurors_count, R)} (всего в жюри: ${st.jurors_count}).`)
       : R === 3 ? `В финале жюри ставит баллы от 1 до ${s.max_score}. Места — по среднему баллу.` : '';
     $('#lupd', main).textContent = 'Обновлено ' + new Date().toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
     $('#lcats', main).innerHTML = cats.map((c) => {
@@ -453,7 +453,8 @@ async function pageJury(token) {
       : `<b class="${v.value === 1 ? 'ok-text' : v.value === 0 ? 'warn-text' : ''}">${markText(v, r)}</b>`;
   };
   const othersHtml = (w) => !others.jurors.length || R < 1 || R > 3 ? '' : `<div class="others"><div class="score-title">Другие члены жюри:</div>
-    ${others.jurors.map((j) => `<span class="other">${esc(j.name)}: ${otherMark(j.id, w.id)}</span>`).join('')}
+    ${others.jurors.map((j) => { const c = others.votes.find((x) => x.juror_id === j.id && x.work_id === w.id)?.comment;
+      return `<span class="other">${esc(j.name)}: ${otherMark(j.id, w.id)}${c ? ` <i class="muted">«${esc(c)}»</i>` : ''}</span>`; }).join('')}
     <small class="muted">${final ? 'балл' : first ? '✔ — проходит, ✖ — не проходит' : '«1» — поставил «1»'}, 👁 — открыл, — — ещё не открывал</small></div>`;
   const onesOf = (wid) => others.votes.filter((x) => x.work_id === wid && x.value === 1).length;
   const timer = setInterval(async () => {
@@ -500,7 +501,7 @@ async function pageJury(token) {
       pane.innerHTML = `<div class="grid">${list.map((w, i) => {
         const v = my.get(w.id);
         const badge = final ? (v?.value ?? '—') : v ? markText(v, r) : '—';
-        return `<div class="tile ${isDone(w) ? 'scored' : ''}" data-i="${i}"><img loading="lazy" src="${esc(w.photo1)}" alt="">
+        return `<div class="tile ${isDone(w) ? 'scored' : ''} ${first && v?.value === 0 ? 'no' : ''}" data-i="${i}"><img loading="lazy" src="${esc(w.photo1)}" alt="">
           <span class="badge">${badge}</span>${!final && others.jurors.length && onesOf(w.id) ? `<span class="badge left" title="«1» от других членов жюри">+${onesOf(w.id)}</span>` : ''}
           <div class="tile-cap"><b>№${w.id} ${esc(w.title || '')}</b></div></div>`;
       }).join('')}</div>`;
@@ -524,10 +525,10 @@ async function pageJury(token) {
       : first ? `<div class="pass-btns">
           <button class="one-btn ${cur?.value === 1 ? 'on' : ''}" id="pass" ${canVote ? '' : 'disabled'}>✔ Проходит во 2 тур</button>
           <button class="one-btn no ${cur?.value === 0 ? 'on' : ''}" id="nopass" ${canVote ? '' : 'disabled'}>✖ Не проходит</button></div>
-        <small class="muted">Повторное нажатие снимает выбор</small>`
+        <small class="muted">Повторное нажатие снимает выбор. Во 2 тур не пройдут работы, у которых «не проходит» больше, чем «проходит».</small>`
       : `<button class="one-btn ${cur?.value === 1 ? 'on' : ''}" id="one" ${canVote ? '' : 'disabled'}>
           ${cur?.value === 1 ? '✔ «1» — работа проходит дальше (нажмите, чтобы снять)' : '«1» — пропустить в следующий тур'}</button>`;
-    pane.innerHTML = `<div class="card jury-card">
+    pane.innerHTML = `<div class="card jury-card ${first && cur?.value === 0 ? 'no' : ''}">
       <div class="jury-nav"><button class="btn ghost" id="prev" ${i === 0 ? 'disabled' : ''}>← Назад</button>
         <span><b>${i + 1}</b> / ${list.length}</span>
         <button class="btn ghost" id="next" ${i === list.length - 1 ? 'disabled' : ''}>Далее →</button></div>
@@ -536,6 +537,9 @@ async function pageJury(token) {
         <div class="row-btns">
           ${final && cur?.value != null && canVote ? '<button class="btn ghost small" id="clear">Сбросить балл</button>' : '<span></span>'}
           <button class="btn ghost small" id="nextTodo">К следующей ${final ? 'неоценённой' : first ? 'без решения' : 'непросмотренной'} ⏭</button></div>
+        ${R >= 1 && R <= 3 ? `<label class="comment">Комментарий <small class="muted">(например, почему не проходит; видят администратор${others.jurors.length ? ' и другие члены жюри' : ''})</small>
+          <textarea id="cmt" rows="2" maxlength="2000" ${canVote ? '' : 'disabled'} placeholder="Необязательно">${esc(cur?.comment || '')}</textarea>
+          <small class="muted" id="cmt-st"></small></label>` : ''}
         <div id="others-box" data-w="${w.id}">${othersHtml(w)}</div>
       </div></div>`;
 
@@ -569,7 +573,7 @@ async function pageJury(token) {
     const save = async (value) => {
       try {
         await api.juryVote(token, w.id, value);
-        my.set(w.id, { work_id: w.id, round: r, value });
+        my.set(w.id, { ...my.get(w.id), work_id: w.id, round: r, value });
         return true;
       } catch (e) { showErr(e); return false; }
     };
@@ -579,6 +583,21 @@ async function pageJury(token) {
       toast(v === 1 ? 'Проходит во 2 тур' : v === 0 ? 'Не проходит' : 'Выбор снят');
       if (v != null) after(); else drawPane();
     };
+    if ($('#cmt')) {
+      let tm;
+      const saveCmt = async () => {
+        clearTimeout(tm);
+        const text = $('#cmt').value.trim();
+        if (text === (my.get(w.id)?.comment || '')) return;
+        try {
+          await api.juryComment(token, w.id, text);
+          my.set(w.id, { work_id: w.id, round: r, value: null, ...my.get(w.id), comment: text });
+          $('#cmt-st') && ($('#cmt-st').textContent = '✔ комментарий сохранён');
+        } catch (e) { showErr(e); }
+      };
+      $('#cmt').oninput = () => { clearTimeout(tm); $('#cmt-st').textContent = '…'; tm = setTimeout(saveCmt, 1200); };
+      $('#cmt').onblur = saveCmt;
+    }
     if ($('#pass')) $('#pass').onclick = () => pick(1);
     if ($('#nopass')) $('#nopass').onclick = () => pick(0);
     if ($('#one')) $('#one').onclick = async () => {
@@ -991,12 +1010,13 @@ function adminRounds({ pass, st, el, reload }) {
     let tin = 0, tpass = 0;
     const rows = cats.map((c) => {
       const inR = c.works.filter((w) => w.reached >= R);
-      const pass = inR.filter((w) => statOf(sm, w, R).votes >= T).length;
+      const pass = inR.filter((w) => { const x = statOf(sm, w, R); return R === 1 ? x.votes + (x.no || 0) > 0 && x.votes >= (x.no || 0) : x.votes >= T; }).length;
       tin += inR.length; tpass += pass;
       return `<tr><td>${esc(c.title)}</td><td>${inR.length}</td><td><b>${pass}</b></td><td>${inR.length - pass}</td></tr>`;
     }).join('');
     preview = `<div class="card"><h2>Если завершить ${R} тур сейчас</h2>
-      <p class="muted">Дальше пройдут работы, у которых голосов ${R === 1 ? '«проходит»' : '«1»'} не меньше <b>${T}</b>.</p>
+      <p class="muted">${R === 1 ? 'Во 2 тур пройдут работы, у которых «проходит» не меньше, чем «не проходит». Работы, по которым никто не принял решения, выбудут.'
+        : `Дальше пройдут работы, у которых голосов «1» не меньше <b>${T}</b>.`}</p>
       <div class="scroll"><table class="tbl"><thead><tr><th>Категория</th><th>В туре</th><th>Пройдут</th><th>Выбудут</th></tr></thead>
       <tbody>${rows}<tr><td><b>Всего</b></td><td>${tin}</td><td><b>${tpass}</b></td><td>${tin - tpass}</td></tr></tbody></table></div></div>`;
   }
@@ -1030,8 +1050,7 @@ function adminRounds({ pass, st, el, reload }) {
       </div>
       <label class="check"><input type="checkbox" name="time_limit" ${s.time_limit ? 'checked' : ''}> Ограничивать время голосования этими часами (и датой, если указана)</label>
       <div class="kv">
-        <label>Голосов «1» для выхода во 2 тур<input type="number" name="pass1" min="0" value="${s.pass1}">
-          <small class="muted">0 = больше половины жюри (сейчас ${st.thresholds[1]})</small></label>
+        <label class="muted">1 тур: работа выбывает, если «не проходит» больше, чем «проходит»<input type="hidden" name="pass1" value="${s.pass1}"></label>
         <label>Голосов «1» для выхода в финал<input type="number" name="pass2" min="0" value="${s.pass2}">
           <small class="muted">0 = больше половины жюри (сейчас ${st.thresholds[2]})</small></label>
         <label>Баллы в финале: от 1 до<input type="number" name="max_score" min="3" max="100" value="${s.max_score}"></label>
@@ -1081,7 +1100,8 @@ function adminResults({ pass, st, el, reload }) {
     return r < 3 ? markText(v, r) : (v.value ?? '👁');
   };
   const jurorCell = (jid, w) => [1, 2, 3].filter((r) => w.reached >= r && R >= r)
-    .map((r) => `<span class="nowrap"><small class="muted">${r === 3 ? 'ф' : r + 'т'}</small> <b>${markOf(jid, w, r)}</b></span>`).join('<br>');
+    .map((r) => { const c = voteOf(jid, w.id, r)?.comment;
+      return `<span class="nowrap"><small class="muted">${r === 3 ? 'ф' : r + 'т'}</small> <b>${markOf(jid, w, r)}</b></span>${c ? `<br><i class="small muted">«${esc(c)}»</i>` : ''}`; }).join('<br>');
   const sorted = (c) => {
     const places = new Map(finalPlaces(c.works, sm).map((r) => [r.w.id, r.place]));
     return [...c.works].map((w) => ({ w, place: places.get(w.id) ?? null }))
