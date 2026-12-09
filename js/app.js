@@ -1,4 +1,4 @@
-import { api, isDemo, aggregate } from './api.js';
+import { api, isDemo, aggregate } from './api.js?v=20261209b';
 
 // ============================================================ утилиты
 const $ = (s, r = document) => r.querySelector(s);
