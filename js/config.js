@@ -7,6 +7,6 @@
 //   supabaseKey  — «anon public» (или «publishable») ключ.
 // Этот ключ публичный, его можно хранить на сайте.
 window.CONTEST_CONFIG = {
-  supabaseUrl: '',
-  supabaseKey: '',
+  supabaseUrl: 'https://iskqrgyxmlvsvwjljbww.supabase.co',
+  supabaseKey: 'sb_publishable_pnAj_6UFFQCHl8Cr7VfL4w_qnC5BIuq',
 };
