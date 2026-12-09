@@ -1,4 +1,4 @@
-import { api, isDemo, aggregate } from './api.js?v=20261209e';
+import { api, isDemo, aggregate } from './api.js?v=20261209f';
 
 // ============================================================ утилиты
 const $ = (s, r = document) => r.querySelector(s);
@@ -138,6 +138,13 @@ function finalPlaces(list, sm) {
 }
 
 const workName = (w) => w.title ? `«${w.title}»` : `Работа №${w.id}`;
+// Имя автора для сравнения: регистр, «ё», лишние знаки и порядок слов не важны («Мария Иванова» = «иванова мария»)
+const normName = (s) => String(s || '').toLowerCase().replace(/ё/g, 'е').replace(/[^a-zа-я\s-]/g, ' ')
+  .split(/[\s-]+/).filter(Boolean).sort().join(' ');
+const sameAuthor = (works, author, exceptId) => {
+  const k = normName(author);
+  return k ? works.filter((w) => w.id !== exceptId && normName(w.author) === k) : [];
+};
 const medal = (p) => ({ 1: '🥇', 2: '🥈', 3: '🥉' }[p] || '');
 
 // ============================================================ оболочка
@@ -186,10 +193,10 @@ const PARTNERS_HTML = `<section class="partners">
     <figure class="partner"><img src="img/pletnevo.webp" alt="Усадьба Плетнёво" loading="lazy">
       <figcaption><b>Усадьба Плетнёво</b><span>фермерское хозяйство</span></figcaption></figure>
     <div class="partners-amp">✦</div>
-    <figure class="partner"><img src="img/troitsa.webp?v=20261209e" alt="Троицкий храм в Троице" loading="lazy">
+    <figure class="partner"><img src="img/troitsa.webp?v=20261209f" alt="Троицкий храм в Троице" loading="lazy">
       <figcaption><b>Троицкий храм</b><span>село Троица</span></figcaption></figure>
     <div class="partners-amp">✦</div>
-    <figure class="partner"><img src="img/dk.webp?v=20261209e" alt="Троицкий Дом культуры" loading="lazy">
+    <figure class="partner"><img src="img/dk.webp?v=20261209f" alt="Троицкий Дом культуры" loading="lazy">
       <figcaption><b>Троицкий Дом культуры</b><span>село Троица</span></figcaption></figure>
   </div></section>`;
 async function pageHome() {
@@ -342,7 +349,8 @@ function workFormHtml(w, noms, groups, { admin = false } = {}) {
   if (w.age_group && !gl.includes(w.age_group)) gl.push(w.age_group);
   return `<form class="work-form">
     <div class="row2">
-      <label>Автор (имя и фамилия) *<input name="author" required maxlength="200" value="${esc(w.author)}"></label>
+      <label>Автор (имя и фамилия) *<input name="author" required maxlength="200" value="${esc(w.author)}" placeholder="например, Мария Иванова">
+        ${admin ? '<span class="dup-hint"></span>' : ''}</label>
       <label>Возраст<input name="age" maxlength="50" value="${esc(w.age)}" placeholder="например, 9 лет"></label>
     </div>
     ${gl.length ? `<label>Возрастная группа ${admin ? '' : '*'}<select name="age_group" ${admin ? '' : 'required'}>
@@ -376,6 +384,7 @@ function bindPhotoPreviews(form) {
 async function readWorkForm(form, existing = {}, { requireNom = false } = {}) {
   const fd = new FormData(form);
   const noms = fd.getAll('nom').map(Number);
+  if (fd.get('author').trim().split(/\s+/).length < 2) throw new Error('Укажите имя и фамилию автора');
   if (requireNom && $$('input[name=nom]', form).length && !noms.length) throw new Error('Выберите номинацию');
   const bar = $('.progress', form);
   const btn = $('button[type=submit]', form);
@@ -396,7 +405,7 @@ async function readWorkForm(form, existing = {}, { requireNom = false } = {}) {
     if (!urls[0] && urls[1]) { urls[0] = urls[1]; urls[1] = null; }
     return {
       ...existing,
-      author: fd.get('author').trim(), age: fd.get('age').trim(), contact: fd.get('contact').trim(),
+      author: fd.get('author').trim().replace(/\s+/g, ' '), age: fd.get('age').trim(), contact: fd.get('contact').trim(),
       title: fd.get('title').trim(), description: fd.get('description').trim(), age_group: (fd.get('age_group') ?? existing.age_group ?? '').trim(),
       nominations: noms, photo1: urls[0], photo2: urls[1],
       status: fd.get('status') || existing.status,
@@ -712,7 +721,8 @@ function adminWorks({ pass, st, el, reload }) {
   el.innerHTML = `<div class="toolbar wrap">
       <button class="btn" id="add">＋ Добавить работу</button>
       <select id="fs"><option value="">Все статусы</option>${Object.entries(STATUS).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}
-        <option value="incomplete">⚠ Неполные данные</option><option value="dq">«Д» — дисквалифицированы</option></select>
+        <option value="incomplete">⚠ Неполные данные</option><option value="dq">«Д» — дисквалифицированы</option>
+        <option value="dup">⚠ Повторы (один автор)</option></select>
       <select id="fn"><option value="">Все номинации</option><option value="-1">Без номинации</option>
         ${st.nominations.map((n) => `<option value="${n.id}">${esc(n.title)}</option>`).join('')}</select>
       <select id="fg"><option value="">Все группы</option><option value="-1">Без группы</option>
@@ -724,7 +734,9 @@ function adminWorks({ pass, st, el, reload }) {
 
   const draw = () => {
     const q = f.q.toLowerCase();
-    const list = st.works.filter((w) => (!f.status || (f.status === 'incomplete' ? w.incomplete : f.status === 'dq' ? w.dq : w.status === f.status))
+    const dupOf = new Map(st.works.map((w) => [w.id, sameAuthor(st.works, w.author, w.id)]));
+    const list = st.works.filter((w) => (!f.status || (f.status === 'incomplete' ? w.incomplete : f.status === 'dq' ? w.dq
+        : f.status === 'dup' ? dupOf.get(w.id).length : w.status === f.status))
       && (!f.nom || (f.nom === '-1' ? !w.nominations.length : w.nominations.includes(Number(f.nom))))
       && (!f.grp || (f.grp === '-1' ? !st.groups.includes(w.age_group) : w.age_group === f.grp))
       && (!q || `${w.id} ${w.author} ${w.title} ${w.contact}`.toLowerCase().includes(q)));
@@ -732,12 +744,13 @@ function adminWorks({ pass, st, el, reload }) {
     $('#list').innerHTML = list.map((w) => `<div class="wrow st-${w.status} ${w.incomplete ? 'incomplete' : ''} ${w.dq ? 'is-dq' : ''}" data-id="${w.id}">
       <img loading="lazy" src="${esc(w.photo1)}" data-zoom="${esc(w.photo1)}" alt="">
       ${w.photo2 ? `<img loading="lazy" src="${esc(w.photo2)}" data-zoom="${esc(w.photo2)}" alt="">` : '<span class="noimg">нет 2-го фото</span>'}
-      <div class="winfo"><b>№${w.id} ${esc(w.title || 'без названия')}</b>
-        <span>${esc(w.author)}${w.age ? ', ' + esc(w.age) : ''}${w.contact ? ' · ' + esc(w.contact) : ''}</span>
+      <div class="winfo"><b>№${w.id} ${esc(w.author)}${w.title ? ` <span class="muted">«${esc(w.title)}»</span>` : ''}</b>
+        <span>${w.age ? esc(w.age) : ''}${w.contact ? (w.age ? ' · ' : '') + esc(w.contact) : ''}</span>
         <span>${w.nominations.map((n) => `<span class="tag">${esc(nomTitle(n))}</span>`).join(' ') || '<span class="tag warn">нет номинации</span>'}
           ${w.age_group ? `<span class="tag">${esc(w.age_group)}</span>` : '<span class="tag warn">нет группы</span>'}
           ${w.status === 'approved' || w.dq ? stageHtml(w, R) : ''}
-          ${w.incomplete ? '<span class="tag bad">⚠ неполные данные</span>' : ''}</span></div>
+          ${w.incomplete ? '<span class="tag bad">⚠ неполные данные</span>' : ''}
+          ${dupOf.get(w.id).length ? `<span class="tag bad" title="Работы с тем же автором">⚠ повтор: ${dupOf.get(w.id).map((d) => '№' + d.id).join(', ')}</span>` : ''}</span></div>
       <div class="wact"><span class="status">${STATUS[w.status]}</span>
         ${w.status !== 'approved' ? '<button class="btn small" data-a="approved">Принять</button>' : ''}
         ${w.status !== 'rejected' ? '<button class="btn ghost small" data-a="rejected">Отклонить</button>' : ''}
@@ -786,8 +799,20 @@ function adminWorks({ pass, st, el, reload }) {
     const form = $('form', m.el);
     bindPhotoPreviews(form);
     $$('[required]', form).forEach((x) => x.name?.startsWith('file') && w && x.removeAttribute('required'));
+    const dupsNow = () => sameAuthor(st.works, form.author.value, w?.id);
+    const dupText = (ds) => ds.map((d) => `№${d.id}${d.title ? ' «' + d.title + '»' : ''}${d.nominations.length ? ' (' + d.nominations.map(nomTitle).join(', ') + ')' : ''}`).join('; ');
+    const hint = () => {
+      const ds = dupsNow();
+      $('.dup-hint', form).innerHTML = ds.length ? `<span class="error">⚠ Этот автор уже есть: ${ds.map((d) =>
+        `<span class="dup"><img src="${esc(d.photo1)}" data-zoom="${esc(d.photo1)}" alt="">№${d.id}</span>`).join(' ')}</span>` : '';
+    };
+    form.author.addEventListener('input', hint);
+    hint();
     form.onsubmit = async (e) => {
       e.preventDefault();
+      const ds = dupsNow();
+      if (ds.length && (!w || normName(w.author) !== normName(form.author.value))
+        && !confirm(`Похоже, эта работа уже добавлена.\n\nАвтор «${form.author.value.trim()}» уже есть: ${dupText(ds)}.\n\nВсё равно сохранить?`)) return;
       try {
         const data = await readWorkForm(form, w || {});
         if (!data.photo1) throw new Error('Добавьте фотографию');
@@ -869,10 +894,19 @@ function adminImport({ pass, st, el }) {
     const noPhoto = plan.filter((p) => !p.files.length).map((p) => p.num);
     const many = plan.filter((p) => p.files.length > 2).map((p) => p.num);
     const badGroup = rows.filter((r) => r.group && !st.groups.includes(r.group)).map((r) => r.num);
+    const seen = new Map();
+    const dupRows = plan.filter((p) => p.files.length && p.row.author).map((p) => {
+      const k = normName(p.row.author);
+      const old = sameAuthor(st.works, p.row.author).map((d) => '№' + d.id);
+      if (seen.has(k)) old.push('номер ' + seen.get(k) + ' в этой загрузке');
+      else seen.set(k, p.num);
+      return old.length ? `${esc(p.row.author)} (номер ${p.num}) — уже есть: ${old.join(', ')}` : '';
+    }).filter(Boolean);
     $('#preview').innerHTML = plan.length ? `Будет загружено работ: <b>${plan.filter((p) => p.files.length).length}</b>
       (фото: ${files.length - bad.length}${rows.length ? `, строк в таблице: ${rows.length}` : ''}).
       ${noPhoto.length ? `<br><span class="error">Нет фото для номеров: ${noPhoto.join(', ')} — пропустим.</span>` : ''}
       ${many.length ? `<br>Больше двух фото у номеров ${many.join(', ')} — возьмём первые два.` : ''}
+      ${dupRows.length ? `<br><span class="error">⚠ Возможные повторы — эти авторы уже добавлены:<br>${dupRows.join('<br>')}</span>` : ''}
       ${badGroup.length ? `<br><span class="error">Неизвестная возрастная группа у номеров: ${badGroup.join(', ')} — исправьте потом в карточке работы.</span>` : ''}
       ${bad.length ? `<br><span class="error">Имя файла не начинается с номера: ${esc(bad.slice(0, 10).join(', '))}${bad.length > 10 ? '…' : ''}</span>` : ''}` : '';
     $('#go').disabled = !plan.some((p) => p.files.length);

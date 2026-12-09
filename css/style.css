@@ -204,3 +204,8 @@ body.bare main { padding: 8px; } body.bare footer { display: none; }
 .promo { text-align: center; }
 .promo video { width: 100%; max-width: 380px; aspect-ratio: 9 / 16; border-radius: 16px; background: #000; display: block; margin: 0 auto; }
 .foot-partners { color: var(--muted); margin-bottom: 8px; }
+
+/* подсказка о повторе автора в форме работы */
+.dup-hint { display: block; margin-top: 6px; font-weight: normal; }
+.dup-hint .dup { display: inline-flex; align-items: center; gap: 4px; margin-right: 8px; }
+.dup-hint img { width: 40px; height: 40px; object-fit: cover; border-radius: 6px; cursor: zoom-in; }
