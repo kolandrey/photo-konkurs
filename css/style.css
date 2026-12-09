@@ -186,3 +186,20 @@ body.bare main { padding: 8px; } body.bare footer { display: none; }
 .tile.no .badge { background: var(--err); }
 .comment { display: block; margin-top: 12px; }
 .comment textarea { margin-top: 4px; }
+/* ---------- партнёры ---------- */
+.partners { margin: 22px 0; padding: 28px 20px 24px; border-radius: 22px; text-align: center;
+  background: radial-gradient(circle at 50% 0%, #fffaf0 0%, #f3ead9 70%); border: 1px solid #e8dcc3; box-shadow: var(--shadow); }
+.partners-title { display: flex; align-items: center; gap: 14px; justify-content: center; margin-bottom: 18px;
+  font-family: Georgia, "Times New Roman", serif; font-size: 1.25rem; color: #5c4a2a; letter-spacing: .02em; }
+.partners-title::before, .partners-title::after { content: ""; flex: 0 1 90px; height: 1px; background: linear-gradient(90deg, transparent, #b8975a, transparent); }
+.partners-row { display: flex; justify-content: center; align-items: center; gap: 22px; flex-wrap: wrap; }
+.partner { margin: 0; width: 230px; padding: 16px 12px 14px; background: #fff; border-radius: 18px; box-shadow: 0 4px 18px rgba(92, 74, 42, .12); transition: transform .25s; }
+.partner:hover { transform: translateY(-4px); }
+.partner img { width: 160px; height: 160px; object-fit: contain; display: block; margin: 0 auto 10px; }
+.partner figcaption b { display: block; font-family: Georgia, serif; font-size: 1.1rem; color: #3d3320; }
+.partner figcaption span { color: var(--muted); font-size: .9rem; }
+.partners-amp { color: #b8975a; font-size: 1.6rem; }
+@media (max-width: 560px) { .partners-amp { display: none; } .partner { width: 100%; max-width: 280px; } }
+.promo { text-align: center; }
+.promo video { width: 100%; max-width: 380px; aspect-ratio: 9 / 16; border-radius: 16px; background: #000; display: block; margin: 0 auto; }
+.foot-partners { color: var(--muted); margin-bottom: 8px; }

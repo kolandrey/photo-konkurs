@@ -152,7 +152,8 @@ function shell(title, inner, { nav = true, live = false, bare = false } = {}) {
     ${bare ? '' : `<header class="top"><a href="#/" class="brand">📷 ${esc(title)}</a>
       ${nav ? `<nav><a href="#/">Главная</a>${live ? '<a href="#/live">Ход голосования</a>' : ''}<a href="#/submit">Подать работу</a></nav>` : ''}</header>`}
     <main>${inner}</main>
-    <footer><a href="#/admin">Вход для организаторов</a></footer>`;
+    <footer><div class="foot-partners">При поддержке фермерского хозяйства «Усадьба Плетнёво» и Троицкого храма в селе Троица</div>
+      <a href="#/admin">Вход для организаторов</a></footer>`;
   document.title = title;
   return $('main');
 }
@@ -179,6 +180,15 @@ async function route() {
 window.addEventListener('hashchange', () => { window.scrollTo(0, 0); route(); });
 
 // ============================================================ главная
+const PARTNERS_HTML = `<section class="partners">
+  <div class="partners-title"><span>Проект создан при поддержке</span></div>
+  <div class="partners-row">
+    <figure class="partner"><img src="img/pletnevo.webp" alt="Усадьба Плетнёво" loading="lazy">
+      <figcaption><b>Усадьба Плетнёво</b><span>фермерское хозяйство</span></figcaption></figure>
+    <div class="partners-amp">✦</div>
+    <figure class="partner"><img src="img/troitsa.webp" alt="Троицкий храм в Троице" loading="lazy">
+      <figcaption><b>Троицкий храм</b><span>село Троица</span></figcaption></figure>
+  </div></section>`;
 async function pageHome() {
   loading();
   const st = publicCache = await api.publicState();
@@ -187,7 +197,8 @@ async function pageHome() {
   let body = `<section class="hero card"><h1>${esc(s.title)}</h1>
     ${s.intro ? `<p class="intro">${esc(s.intro)}</p>` : ''}
     <p>${s.submissions_open ? `<a class="btn big" href="#/submit">📤 Подать работу</a>` : `<span class="muted">Приём работ закрыт.</span>`}
-    ${s.live_public ? ` <a class="btn big ghost" href="#/live">📊 Ход голосования</a>` : ''}</p></section>`;
+    ${s.live_public ? ` <a class="btn big ghost" href="#/live">📊 Ход голосования</a>` : ''}</p></section>
+    ${PARTNERS_HTML}`;
 
   if (s.results_public && st.stats) {
     const sm = statMap(st.stats);
