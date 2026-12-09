@@ -1,4 +1,4 @@
-import { api, isDemo, aggregate } from './api.js?v=20261209g';
+import { api, isDemo, aggregate } from './api.js?v=20261209h';
 
 // ============================================================ утилиты
 const $ = (s, r = document) => r.querySelector(s);
@@ -193,10 +193,10 @@ const PARTNERS_HTML = `<section class="partners">
     <figure class="partner"><img src="img/pletnevo.webp" alt="Усадьба Плетнёво" loading="lazy">
       <figcaption><b>Усадьба Плетнёво</b><span>фермерское хозяйство</span></figcaption></figure>
     <div class="partners-amp">✦</div>
-    <figure class="partner"><img src="img/troitsa.webp?v=20261209g" alt="Троицкий храм в Троице" loading="lazy">
+    <figure class="partner"><img src="img/troitsa.webp?v=20261209h" alt="Троицкий храм в Троице" loading="lazy">
       <figcaption><b>Троицкий храм</b><span>село Троица</span></figcaption></figure>
     <div class="partners-amp">✦</div>
-    <figure class="partner"><img src="img/dk.webp?v=20261209g" alt="Троицкий Дом культуры" loading="lazy">
+    <figure class="partner"><img src="img/dk.webp?v=20261209h" alt="Троицкий Дом культуры" loading="lazy">
       <figcaption><b>Троицкий Дом культуры</b><span>село Троица</span></figcaption></figure>
   </div></section>`;
 async function pageHome() {
@@ -274,6 +274,7 @@ async function pageLive(embed) {
   }
   const main = shell(s0.title, `<div class="card live-head"><div><h1>Ход голосования</h1><p id="lstatus"></p>
       <p class="muted small" id="lrule"></p></div><div class="muted small" id="lupd"></div></div>
+    ${PARTNERS_HTML.replace('class="partners"', 'class="partners mini"')}
     <div class="card find-box"><label>🔍 Найдите свою работу<input id="lq" type="search" placeholder="Имя и фамилия автора или номер работы" autocomplete="off"></label>
       <p class="muted small" id="lfound"></p></div>
     <div class="chips" id="lcats"></div><p class="muted" id="lsum"></p><div class="grid" id="lgrid"></div>

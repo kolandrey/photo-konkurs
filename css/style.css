@@ -211,3 +211,13 @@ body.bare main { padding: 8px; } body.bare footer { display: none; }
 .dup-hint img { width: 40px; height: 40px; object-fit: cover; border-radius: 6px; cursor: zoom-in; }
 .find-box { padding: 12px 16px; } .find-box label { font-weight: 600; } .find-box input { font-size: 1.05rem; margin-top: 6px; }
 .find-box p { margin: 6px 0 0; }
+/* компактная полоса партнёров (страница «Ход голосования») */
+.partners.mini { margin: 0 0 16px; padding: 14px 16px 16px; }
+.partners.mini .partners-title { margin-bottom: 10px; font-size: .95rem; }
+.partners.mini .partners-row { gap: 12px; align-items: center; }
+.partners.mini .partner { width: auto; display: flex; align-items: center; gap: 10px; padding: 8px 16px 8px 8px; border-radius: 999px; text-align: left; }
+.partners.mini .partner img { width: 56px; height: 56px; margin: 0; }
+.partners.mini .partner figcaption b { font-size: .98rem; }
+.partners.mini .partner figcaption span { font-size: .8rem; }
+.partners.mini .partners-amp { font-size: 1.1rem; }
+@media (max-width: 560px) { .partners.mini .partner { width: 100%; max-width: 330px; } }
