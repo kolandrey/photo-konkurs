@@ -1,4 +1,4 @@
-import { api, isDemo, aggregate } from './api.js?v=20261209k';
+import { api, isDemo, aggregate } from './api.js?v=20261209l';
 
 // ============================================================ утилиты
 const $ = (s, r = document) => r.querySelector(s);
@@ -193,10 +193,10 @@ const PARTNERS_HTML = `<section class="partners">
     <figure class="partner"><img src="img/pletnevo.webp" alt="Усадьба Плетнёво" loading="lazy">
       <figcaption><b>Усадьба Плетнёво</b><span>фермерское хозяйство</span></figcaption></figure>
     <div class="partners-amp">✦</div>
-    <figure class="partner"><img src="img/troitsa.webp?v=20261209k" alt="Троицкий храм в Троице" loading="lazy">
+    <figure class="partner"><img src="img/troitsa.webp?v=20261209l" alt="Троицкий храм в Троице" loading="lazy">
       <figcaption><b>Троицкий храм</b><span>село Троица</span></figcaption></figure>
     <div class="partners-amp">✦</div>
-    <figure class="partner"><img src="img/dk.webp?v=20261209k" alt="Троицкий Дом культуры" loading="lazy">
+    <figure class="partner"><img src="img/dk.webp?v=20261209l" alt="Троицкий Дом культуры" loading="lazy">
       <figcaption><b>Троицкий Дом культуры</b><span>село Троица</span></figcaption></figure>
   </div></section>`;
 async function pageHome() {
@@ -260,7 +260,13 @@ function workDetailsHtml(w, noms, { showAuthor = true } = {}) {
     ${nn || gg ? `<p>${nn} ${gg}</p>` : ''}
     ${w.description ? `<p class="desc">${esc(w.description)}</p>` : ''}`;
 }
-function showWork(w, noms) { if (w) modal(workDetailsHtml(w, noms), { wide: true }); }
+// публичный просмотр: только фото, название и номер — без описания и прочих данных
+function showWork(w) {
+  if (!w) return;
+  modal(`<div class="photos">${[w.photo1, w.photo2].filter(Boolean).map((p) =>
+      `<img src="${esc(p)}" data-zoom="${esc(p)}" alt="" title="Нажмите, чтобы увеличить">`).join('')}</div>
+    <h2>${esc(workName(w))} <span class="muted small">№${w.id}</span></h2>`, { wide: true });
+}
 
 // ============================================================ ход голосования (публичная страница / виджет)
 async function pageLive(embed) {
