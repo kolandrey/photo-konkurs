@@ -1,4 +1,4 @@
-import { api, isDemo, aggregate } from './api.js?v=20261209c';
+import { api, isDemo, aggregate } from './api.js?v=20261209d';
 
 // ============================================================ утилиты
 const $ = (s, r = document) => r.querySelector(s);
@@ -152,7 +152,7 @@ function shell(title, inner, { nav = true, live = false, bare = false } = {}) {
     ${bare ? '' : `<header class="top"><a href="#/" class="brand">📷 ${esc(title)}</a>
       ${nav ? `<nav><a href="#/">Главная</a>${live ? '<a href="#/live">Ход голосования</a>' : ''}<a href="#/submit">Подать работу</a></nav>` : ''}</header>`}
     <main>${inner}</main>
-    <footer><div class="foot-partners">При поддержке фермерского хозяйства «Усадьба Плетнёво» и Троицкого храма в селе Троица</div>
+    <footer><div class="foot-partners">При поддержке фермерского хозяйства «Усадьба Плетнёво», а также Троицкого храма в селе Троица</div>
       <a href="#/admin">Вход для организаторов</a></footer>`;
   document.title = title;
   return $('main');
@@ -186,7 +186,7 @@ const PARTNERS_HTML = `<section class="partners">
     <figure class="partner"><img src="img/pletnevo.webp" alt="Усадьба Плетнёво" loading="lazy">
       <figcaption><b>Усадьба Плетнёво</b><span>фермерское хозяйство</span></figcaption></figure>
     <div class="partners-amp">✦</div>
-    <figure class="partner"><img src="img/troitsa.webp?v=20261209c" alt="Троицкий храм в Троице" loading="lazy">
+    <figure class="partner"><img src="img/troitsa.webp?v=20261209d" alt="Троицкий храм в Троице" loading="lazy">
       <figcaption><b>Троицкий храм</b><span>село Троица</span></figcaption></figure>
   </div></section>`;
 async function pageHome() {
