@@ -151,3 +151,20 @@ code { background: #f3eee6; padding: 1px 5px; border-radius: 4px; font-size: .9e
   header nav a { margin-left: 10px; }
   .grid { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
 }
+
+/* туры и ход голосования */
+.stage { display: inline-block; border-radius: 999px; padding: 1px 9px; font-size: .78rem; font-weight: 600; background: #edf7f0; color: var(--ok); }
+.stage.out { background: #f1efec; color: var(--muted); }
+.tile.out { opacity: .6; } .tile.out img { filter: grayscale(.7); }
+.tile .rounds { font-size: .8rem; color: var(--ink); margin-top: 4px; display: flex; gap: 4px 10px; flex-wrap: wrap; }
+.tile .place { position: absolute; top: 8px; left: 8px; background: #fff; border-radius: 999px; padding: 2px 9px; font-weight: 700; box-shadow: var(--shadow); }
+.live-head { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; align-items: center; }
+.live-head h1 { margin: 0; } .live-head p { margin: 2px 0; }
+.dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: var(--ok); margin-right: 6px; animation: pulse 1.6s infinite; }
+@keyframes pulse { 50% { opacity: .3; } }
+.one-btn { width: 100%; padding: 16px; font-size: 1.15rem; border-radius: 14px; border: 2px solid var(--line); background: #fff; color: var(--ink); font-weight: 700; cursor: pointer; }
+.one-btn.on { background: var(--ok); border-color: var(--ok); color: #fff; }
+.one-btn:disabled { opacity: .5; cursor: default; }
+.round-box { display: flex; gap: 10px; flex-wrap: wrap; margin: 10px 0; }
+.kv { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 0 20px; }
+body.bare main { padding: 8px; } body.bare footer { display: none; }

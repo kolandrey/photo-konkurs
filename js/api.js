@@ -49,43 +49,50 @@ function remoteApi() {
   };
 }
 
+
 // ---------------------------------------------------------------- Демо
+// Повторяет логику функций из supabase/schema.sql, но хранит всё в браузере.
 function demoApi() {
-  const KEY = 'photo-konkurs-demo-v1';
+  const KEY = 'photo-konkurs-demo-v2';
   const svg = (label, c1, c2, emoji) =>
     'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(
       `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="600"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${c1}"/><stop offset="1" stop-color="${c2}"/></linearGradient></defs><rect width="800" height="600" fill="url(#g)"/><text x="400" y="300" font-size="180" text-anchor="middle" dominant-baseline="middle">${emoji}</text><text x="400" y="540" font-size="36" font-family="sans-serif" fill="#fff" text-anchor="middle">${label}</text></svg>`);
 
   function seed() {
-    const pal = [['#f6a04d', '#e2574c', '🌻'], ['#4facfe', '#00c6fb', '⛪'], ['#43e97b', '#38a169', '🌳'],
+    const groups = ['Дошкольники', 'Школьники', 'Взрослые', 'Семейная работа'];
+    const pal = [['#f6a04d', '#e2574c', '🏡'], ['#4facfe', '#00c6fb', '⛪'], ['#43e97b', '#38a169', '🌳'],
       ['#a18cd1', '#fbc2eb', '🕊️'], ['#f093fb', '#f5576c', '🌸'], ['#5ee7df', '#3a7bd5', '⛵'],
-      ['#fddb92', '#d1fdff', '☀️'], ['#c79081', '#dfa579', '🐝']];
-    const authors = ['Маша Иванова', 'Петя Смирнов', 'Аня Кузнецова', 'Ваня Попов', 'Лиза Соколова',
-      'Миша Лебедев', 'Катя Новикова', 'Даня Морозов'];
-    const titles = ['Летний луг', 'Храм на холме', 'Бабушкин сад', 'Голубь мира', 'Весна', 'На реке',
-      'Утро в деревне', 'Пасека'];
+      ['#fddb92', '#d1fdff', '☀️'], ['#c79081', '#dfa579', '🔔'], ['#89f7fe', '#66a6ff', '🏙️'],
+      ['#fbc2eb', '#a6c1ee', '🌄'], ['#fdfbfb', '#c3cfe2', '❄️'], ['#f6d365', '#fda085', '🌾']];
+    const authors = ['Маша Иванова', 'Петя Смирнов', 'Аня Кузнецова', 'Ваня Попов', 'Лиза Соколова', 'Миша Лебедев',
+      'Катя Новикова', 'Даня Морозов', 'Оля Волкова', 'Семья Петровых', 'Игорь Зайцев', 'Семья Орловых'];
+    const titles = ['Родная улица', 'Храм на холме', 'Бабушкин сад', 'Звонница', 'Весна в селе', 'На реке',
+      'Утро в деревне', 'Колокола', 'Огни города', 'Купола на закате', 'Зимний двор', 'Поле у храма'];
     const works = titles.map((t, i) => ({
-      id: i + 1, author: authors[i], age: String(6 + i), contact: '+7 900 000-00-0' + i,
-      title: t, description: 'Описание работы «' + t + '». Рисовали всей семьёй, потом сфотографировали.',
+      id: i + 1, author: authors[i], age: String(5 + i), contact: '+7 900 000-00-' + String(i).padStart(2, '0'),
+      age_group: groups[i % 4], reached: 1,
+      title: t, description: 'Описание работы «' + t + '».',
       photo1: svg(t + ' — 1', pal[i][0], pal[i][1], pal[i][2]),
       photo2: svg(t + ' — 2', pal[i][1], pal[i][0], pal[i][2]),
-      status: i < 7 ? 'approved' : 'pending', created_at: new Date().toISOString(),
-      nominations: i % 3 === 0 ? [1, 2] : [((i % 3) + 1)],
+      status: i < 11 ? 'approved' : 'pending', created_at: new Date().toISOString(),
+      nominations: [/храм|колокол|звонниц|купол/i.test(t) ? 2 : 1],
     }));
     return {
-      settings: { title: 'Фотоконкурс «Мой край» (демо)', intro: 'Это демонстрационная версия: всё, что вы здесь делаете, хранится только в вашем браузере.',
-        submissions_open: true, voting_open: true, gallery_open: true, results_public: false,
-        blind_judging: true, max_score: 10 },
+      settings: { title: 'Фотоконкурс (демо)', intro: 'Это демонстрационная версия: всё, что вы здесь делаете, хранится только в вашем браузере.',
+        submissions_open: true, voting_open: true, gallery_open: true, results_public: false, live_public: true,
+        blind_judging: true, max_score: 10, round: 1, round_date: null, time_limit: false, vote_from: 8, vote_to: 20,
+        pass1: 1, pass2: 0, age_groups: groups.join('\n') },
       password: 'admin',
       nominations: [
-        { id: 1, title: 'Природа', description: 'Пейзажи, животные, растения', sort: 1 },
-        { id: 2, title: 'Храмы и святыни', description: '', sort: 2 },
-        { id: 3, title: 'Моя семья', description: '', sort: 3 },
+        { id: 1, title: 'Город и село', description: '', sort: 1 },
+        { id: 2, title: 'Храмы', description: '', sort: 2 },
       ],
       works,
-      jurors: [{ id: 1, name: 'Демо-жюри', token: 'demo' }],
-      scores: [{ juror_id: 1, work_id: 1, nomination_id: 1, score: 8, comment: '' }],
-      seq: { work: works.length, nom: 3, juror: 1 },
+      jurors: [{ id: 1, name: 'Демо-жюри', token: 'demo' }, { id: 2, name: 'Второй член жюри', token: 'demo2' },
+        { id: 3, name: 'Третий член жюри', token: 'demo3' }],
+      votes: [{ juror_id: 2, work_id: 1, round: 1, value: 1 }, { juror_id: 3, work_id: 2, round: 1, value: 1 },
+        { juror_id: 2, work_id: 3, round: 1, value: null }, { juror_id: 3, work_id: 4, round: 1, value: 1 }],
+      seq: { work: works.length, nom: 2, juror: 3 },
     };
   }
   let db;
@@ -101,50 +108,120 @@ function demoApi() {
   const approved = () => db.works.filter((w) => w.status === 'approved');
   const strip = (w, hideAuthor) => ({ ...w, contact: null, author: hideAuthor ? null : w.author });
   const sortedNoms = () => [...db.nominations].sort((a, b) => a.sort - b.sort || a.id - b.id);
+  const groupList = () => db.settings.age_groups.split('\n').map((g) => g.trim()).filter(Boolean);
+
+  function voteBlock() {
+    const s = db.settings;
+    if (s.round < 1) return 'Голосование ещё не началось';
+    if (s.round > 3) return 'Голосование завершено';
+    if (!s.voting_open) return `Голосование ${s.round} тура сейчас закрыто`;
+    if (s.time_limit) {
+      const { date, hour } = moscowNow();
+      if (s.round_date && date !== s.round_date) {
+        return `${s.round} тур проходит ${s.round_date.split('-').reverse().join('.')} с ${s.vote_from}:00 до ${s.vote_to}:00 по Москве`;
+      }
+      if (hour < s.vote_from || hour >= s.vote_to) return `Голосование идёт с ${s.vote_from}:00 до ${s.vote_to}:00 по Москве`;
+    }
+    return null;
+  }
+  const threshold = (r) => {
+    const v = r === 1 ? db.settings.pass1 : db.settings.pass2;
+    return v > 0 ? v : Math.floor(db.jurors.length / 2) + 1;
+  };
+  const stats = () => {
+    const ok = new Set(approved().map((w) => w.id));
+    return aggregate(db.votes.filter((v) => ok.has(v.work_id)));
+  };
+  const eligible = (id) => db.works.find((w) => w.id === id && w.status === 'approved' && w.reached >= db.settings.round);
 
   const fns = {
     public_state() {
       const s = db.settings;
-      let results = null;
-      if (s.results_public) {
-        const ok = new Set(approved().map((w) => w.id));
-        results = aggregate(db.scores.filter((x) => ok.has(x.work_id)));
-      }
-      return { settings: s, nominations: sortedNoms(),
-        works: s.gallery_open || s.results_public ? approved().map((w) => strip(w, false)) : [], results };
+      return { settings: s, vote_block: voteBlock(), jurors_count: db.jurors.length, nominations: sortedNoms(),
+        works: s.gallery_open || s.results_public || s.live_public ? approved().map((w) => strip(w, false)) : [],
+        stats: s.results_public || s.live_public ? stats() : null };
     },
     submit_work(p) {
       if (!db.settings.submissions_open) fail('Приём работ закрыт');
       if (!p.p_author?.trim()) fail('Укажите автора');
       if (!p.p_photo1) fail('Нужна хотя бы одна фотография');
+      if (groupList().length && !groupList().includes((p.p_group || '').trim())) fail('Выберите возрастную группу');
       const id = ++db.seq.work;
-      db.works.push({ id, author: p.p_author.trim(), age: p.p_age || '', contact: p.p_contact || '',
-        title: p.p_title || '', description: p.p_description || '', photo1: p.p_photo1, photo2: p.p_photo2 || null,
+      db.works.push({ id, author: p.p_author.trim(), age: p.p_age || '', contact: p.p_contact || '', age_group: (p.p_group || '').trim(),
+        reached: 1, title: p.p_title || '', description: p.p_description || '', photo1: p.p_photo1, photo2: p.p_photo2 || null,
         status: 'pending', created_at: new Date().toISOString(), nominations: (p.p_nominations || []).map(Number) });
       return id;
     },
     jury_state(p) {
       const j = juror(p.p_token);
-      return { juror: { id: j.id, name: j.name }, settings: db.settings, nominations: sortedNoms(),
-        works: approved().map((w) => strip(w, db.settings.blind_judging)),
-        scores: db.scores.filter((s) => s.juror_id === j.id) };
+      const min = Math.min(Math.max(db.settings.round, 1), 3);
+      return { juror: { id: j.id, name: j.name }, settings: db.settings, vote_block: voteBlock(), nominations: sortedNoms(),
+        works: approved().filter((w) => w.reached >= min).map((w) => strip(w, db.settings.blind_judging)),
+        votes: db.votes.filter((v) => v.juror_id === j.id).map(({ work_id, round, value }) => ({ work_id, round, value })) };
     },
-    jury_score(p) {
+    jury_view(p) {
       const j = juror(p.p_token);
-      if (!db.settings.voting_open) fail('Голосование сейчас закрыто');
-      const w = db.works.find((x) => x.id === p.p_work);
-      if (!w || w.status !== 'approved' || !w.nominations.includes(p.p_nomination)) fail('Работа не участвует в этой номинации');
-      db.scores = db.scores.filter((s) => !(s.juror_id === j.id && s.work_id === p.p_work && s.nomination_id === p.p_nomination));
-      if (p.p_score != null) {
-        if (p.p_score < 1 || p.p_score > db.settings.max_score) fail('Недопустимая оценка');
-        db.scores.push({ juror_id: j.id, work_id: p.p_work, nomination_id: p.p_nomination, score: p.p_score, comment: p.p_comment || '' });
+      if (voteBlock() || !eligible(p.p_work)) return;
+      const r = db.settings.round;
+      if (!db.votes.some((v) => v.juror_id === j.id && v.work_id === p.p_work && v.round === r)) {
+        db.votes.push({ juror_id: j.id, work_id: p.p_work, round: r, value: null });
       }
+    },
+    jury_vote(p) {
+      const j = juror(p.p_token);
+      const b = voteBlock(); if (b) fail(b);
+      const s = db.settings, r = s.round;
+      if (!eligible(p.p_work)) fail(`Работа не участвует в ${r} туре`);
+      const v = p.p_value;
+      if (v != null) {
+        if (r < 3 && v !== 1) fail('В этом туре можно поставить только «1»');
+        if (r === 3 && (v < 1 || v > s.max_score)) fail(`Оценка должна быть от 1 до ${s.max_score}`);
+      }
+      db.votes = db.votes.filter((x) => !(x.juror_id === j.id && x.work_id === p.p_work && x.round === r));
+      db.votes.push({ juror_id: j.id, work_id: p.p_work, round: r, value: v ?? null });
     },
     admin_state(p) {
       checkAdmin(p.p_pass);
-      return { settings: db.settings, nominations: sortedNoms(), works: db.works, jurors: db.jurors, scores: db.scores };
+      return { settings: db.settings, vote_block: voteBlock(), thresholds: { 1: threshold(1), 2: threshold(2) },
+        nominations: sortedNoms(), works: db.works, jurors: db.jurors, votes: db.votes };
     },
-    admin_save_settings(p) { checkAdmin(p.p_pass); Object.assign(db.settings, p.p); },
+    admin_save_settings(p) {
+      checkAdmin(p.p_pass);
+      const x = { ...p.p };
+      if ('age_groups' in x) x.age_groups = String(x.age_groups).split(/\r?\n/).map((g) => g.trim()).filter(Boolean).join('\n');
+      if ('round_date' in x) x.round_date = x.round_date || null;
+      Object.assign(db.settings, x);
+    },
+    admin_round(p) {
+      checkAdmin(p.p_pass);
+      const s = db.settings, r = s.round;
+      let moved = 0, t = null;
+      if (p.p_action === 'start') {
+        if (r > 3) fail('Конкурс уже завершён');
+        s.round = Math.max(r, 1); s.voting_open = true;
+      } else if (p.p_action === 'pause') {
+        s.voting_open = false;
+      } else if (p.p_action === 'close') {
+        if (r < 1 || r > 3) fail('Сейчас нет идущего тура');
+        if (r < 3) {
+          t = threshold(r);
+          approved().filter((w) => w.reached === r).forEach((w) => {
+            const n = db.votes.filter((v) => v.work_id === w.id && v.round === r && v.value != null).length;
+            if (n >= t) { w.reached = r + 1; moved++; }
+          });
+        }
+        Object.assign(s, { round: r + 1, voting_open: false, round_date: null });
+      } else if (p.p_action === 'back') {
+        if (r < 1) fail('Голосование ещё не начиналось');
+        if (r >= 2 && r <= 3) db.works.forEach((w) => { if (w.reached >= r) { w.reached = r - 1; moved++; } });
+        Object.assign(s, { round: r - 1, voting_open: false });
+      } else fail('Неизвестное действие');
+      return { moved, threshold: t };
+    },
+    admin_set_reached(p) {
+      checkAdmin(p.p_pass);
+      db.works.forEach((w) => { if (p.p_ids.includes(w.id)) w.reached = Math.min(Math.max(p.p_reached, 1), 3); });
+    },
     admin_change_password(p) {
       checkAdmin(p.p_pass);
       if ((p.p_new || '').length < 6) fail('Пароль должен быть не короче 6 символов');
@@ -165,7 +242,6 @@ function demoApi() {
       checkAdmin(p.p_pass);
       db.nominations = db.nominations.filter((n) => n.id !== p.p_id);
       db.works.forEach((w) => (w.nominations = w.nominations.filter((x) => x !== p.p_id)));
-      db.scores = db.scores.filter((s) => s.nomination_id !== p.p_id);
     },
     admin_save_work(p) {
       checkAdmin(p.p_pass);
@@ -173,11 +249,11 @@ function demoApi() {
       if (!p.p_photo1) fail('Нужна хотя бы одна фотография');
       const ids = new Set(db.nominations.map((n) => n.id));
       const data = { author: p.p_author.trim(), age: p.p_age || '', contact: p.p_contact || '', title: p.p_title || '',
-        description: p.p_description || '', photo1: p.p_photo1, photo2: p.p_photo2 || null,
+        age_group: (p.p_group || '').trim(), description: p.p_description || '', photo1: p.p_photo1, photo2: p.p_photo2 || null,
         nominations: (p.p_nominations || []).map(Number).filter((x) => ids.has(x)) };
       if (p.p_id == null) {
         const id = ++db.seq.work;
-        db.works.push({ id, ...data, status: p.p_status || 'approved', created_at: new Date().toISOString() });
+        db.works.push({ id, ...data, reached: 1, status: p.p_status || 'approved', created_at: new Date().toISOString() });
         return id;
       }
       const w = db.works.find((x) => x.id === p.p_id) || fail('Работа не найдена');
@@ -191,7 +267,7 @@ function demoApi() {
     admin_delete_work(p) {
       checkAdmin(p.p_pass);
       db.works = db.works.filter((w) => w.id !== p.p_id);
-      db.scores = db.scores.filter((s) => s.work_id !== p.p_id);
+      db.votes = db.votes.filter((v) => v.work_id !== p.p_id);
     },
     admin_add_juror(p) {
       checkAdmin(p.p_pass);
@@ -203,7 +279,7 @@ function demoApi() {
     admin_delete_juror(p) {
       checkAdmin(p.p_pass);
       db.jurors = db.jurors.filter((j) => j.id !== p.p_id);
-      db.scores = db.scores.filter((s) => s.juror_id !== p.p_id);
+      db.votes = db.votes.filter((v) => v.juror_id !== p.p_id);
     },
   };
 
@@ -231,16 +307,24 @@ function demoApi() {
 
 // ---------------------------------------------------------------- общие утилиты
 
-// Сводка оценок: [{nomination_id, work_id, avg, count, sum}]
-export function aggregate(scores) {
+// Текущие дата (ГГГГ-ММ-ДД) и час по Москве.
+export function moscowNow() {
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Moscow', year: 'numeric', month: '2-digit',
+    day: '2-digit', hour: '2-digit', hourCycle: 'h23' }).formatToParts(new Date()).map((x) => [x.type, x.value]));
+  return { date: `${p.year}-${p.month}-${p.day}`, hour: Number(p.hour) };
+}
+
+// Сводка голосов: [{work_id, round, votes, avg, views}]
+export function aggregate(votes) {
   const m = new Map();
-  for (const s of scores) {
-    const k = s.nomination_id + ':' + s.work_id;
-    const a = m.get(k) || { nomination_id: s.nomination_id, work_id: s.work_id, sum: 0, count: 0 };
-    a.sum += s.score; a.count++;
+  for (const v of votes) {
+    const k = v.work_id + ':' + v.round;
+    const a = m.get(k) || { work_id: v.work_id, round: v.round, votes: 0, sum: 0, views: 0 };
+    a.views++;
+    if (v.value != null) { a.votes++; a.sum += v.value; }
     m.set(k, a);
   }
-  return [...m.values()].map((a) => ({ ...a, avg: Math.round((a.sum / a.count) * 100) / 100 }));
+  return [...m.values()].map(({ sum, ...a }) => ({ ...a, avg: a.votes ? Math.round((sum / a.votes) * 100) / 100 : null }));
 }
 
 // Уменьшает фотографию перед загрузкой (экономит место и ускоряет показ).
@@ -267,19 +351,22 @@ export async function resizeImage(file, maxSide = 1800, quality = 0.85) {
   return await new Promise((res) => c.toBlob(res, 'image/jpeg', quality));
 }
 
+
 const impl = isDemo ? demoApi() : remoteApi();
 
 export const api = {
   publicState: () => impl.rpc('public_state'),
   submitWork: (w) => impl.rpc('submit_work', {
-    p_author: w.author, p_age: w.age, p_contact: w.contact, p_title: w.title,
-    p_description: w.description, p_photo1: w.photo1, p_photo2: w.photo2, p_nominations: w.nominations }),
+    p_author: w.author, p_age: w.age, p_contact: w.contact, p_title: w.title, p_description: w.description,
+    p_photo1: w.photo1, p_photo2: w.photo2, p_nominations: w.nominations, p_group: w.age_group || '' }),
   uploadPhoto: async (file) => impl.uploadPhoto(await resizeImage(file)),
   juryState: (token) => impl.rpc('jury_state', { p_token: token }),
-  juryScore: (token, workId, nomId, score, comment) => impl.rpc('jury_score', {
-    p_token: token, p_work: workId, p_nomination: nomId, p_score: score, p_comment: comment || '' }),
+  juryView: (token, workId) => impl.rpc('jury_view', { p_token: token, p_work: workId }),
+  juryVote: (token, workId, value) => impl.rpc('jury_vote', { p_token: token, p_work: workId, p_value: value }),
   adminState: (pass) => impl.rpc('admin_state', { p_pass: pass }),
   adminSaveSettings: (pass, s) => impl.rpc('admin_save_settings', { p_pass: pass, p: s }),
+  adminRound: (pass, action) => impl.rpc('admin_round', { p_pass: pass, p_action: action }),
+  adminSetReached: (pass, ids, reached) => impl.rpc('admin_set_reached', { p_pass: pass, p_ids: ids, p_reached: reached }),
   adminChangePassword: (pass, np) => impl.rpc('admin_change_password', { p_pass: pass, p_new: np }),
   adminSaveNomination: (pass, n) => impl.rpc('admin_save_nomination', {
     p_pass: pass, p_id: n.id ?? null, p_title: n.title, p_description: n.description || '', p_sort: n.sort ?? 0 }),
@@ -287,7 +374,7 @@ export const api = {
   adminSaveWork: (pass, w) => impl.rpc('admin_save_work', {
     p_pass: pass, p_id: w.id ?? null, p_author: w.author, p_age: w.age || '', p_contact: w.contact || '',
     p_title: w.title || '', p_description: w.description || '', p_photo1: w.photo1, p_photo2: w.photo2 || null,
-    p_status: w.status || null, p_nominations: w.nominations || [] }),
+    p_status: w.status || null, p_nominations: w.nominations || [], p_group: w.age_group || '' }),
   adminSetStatus: (pass, ids, status) => impl.rpc('admin_set_status', { p_pass: pass, p_ids: ids, p_status: status }),
   adminDeleteWork: (pass, id) => impl.rpc('admin_delete_work', { p_pass: pass, p_id: id }),
   adminAddJuror: (pass, name) => impl.rpc('admin_add_juror', { p_pass: pass, p_name: name }),

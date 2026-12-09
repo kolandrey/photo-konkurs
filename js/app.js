@@ -88,19 +88,50 @@ function parseCsv(text) {
   return rows.filter((r) => r.some((c) => c.trim()));
 }
 
-// Таблица мест: [{nomination, rows:[{work, avg, count, sum, place}]}]
-function rankings(nominations, works, agg) {
-  const m = new Map(agg.map((a) => [a.nomination_id + ':' + a.work_id, a]));
-  return nominations.map((n) => {
-    const rows = works.filter((w) => w.status === 'approved' && w.nominations.includes(n.id)).map((w) => {
-      const a = m.get(n.id + ':' + w.id);
-      return { work: w, avg: a ? Number(a.avg) : null, count: a ? Number(a.count) : 0, sum: a ? Number(a.sum) : 0 };
-    });
-    rows.sort((a, b) => (b.avg ?? -1) - (a.avg ?? -1) || b.count - a.count || a.work.id - b.work.id);
-    let place = 0, prev;
-    rows.forEach((r, i) => { if (r.avg !== prev) place = i + 1; prev = r.avg; r.place = r.avg == null ? null : place; });
-    return { nomination: n, rows };
-  });
+// ============================================================ туры, категории, места
+const groupsOf = (s) => (s.age_groups || '').split('\n').map((g) => g.trim()).filter(Boolean);
+const curRound = (s) => Math.min(Math.max(s.round, 1), 3);
+const roundTitle = (r) => r <= 0 ? 'Голосование ещё не началось' : r >= 4 ? 'Голосование завершено'
+  : r === 3 ? 'Идёт финал (3 тур)' : `Идёт ${r} тур`;
+const roundShort = (r) => (r === 3 ? 'финал' : r + ' тур');
+const thresholdOf = (s, jurors, r) => { const v = r === 1 ? s.pass1 : s.pass2; return v > 0 ? v : Math.floor(jurors / 2) + 1; };
+
+// Категории «номинация · группа»: [{key, title, works}]
+function categories(noms, groups, works) {
+  const out = [];
+  const known = (w) => groups.includes(w.age_group || '');
+  const gs = [...groups];
+  if (works.some((w) => !known(w))) gs.push(null);
+  const inGroup = (w, g) => (g === null ? !known(w) : w.age_group === g);
+  const add = (nom, g, list) => {
+    if (!list.length) return;
+    const nt = nom ? nom.title : 'Без номинации';
+    out.push({ key: `${nom ? nom.id : 0}|${g ?? '*'}`, title: g === null ? (groups.length ? `${nt} · без группы` : nt) : `${nt} · ${g}`, works: list });
+  };
+  for (const n of noms) for (const g of gs) add(n, g, works.filter((w) => w.nominations.includes(n.id) && inGroup(w, g)));
+  for (const g of gs) add(null, g, works.filter((w) => !w.nominations.length && inGroup(w, g)));
+  return out;
+}
+
+const statMap = (stats) => new Map((stats || []).map((x) => [x.work_id + ':' + x.round, x]));
+const statOf = (m, w, r) => m.get(w.id + ':' + r) || { votes: 0, avg: null, views: 0 };
+
+// Положение работы при текущем туре R
+function stage(w, R) {
+  if (R <= 0) return null;
+  if (R >= 4) return w.reached >= 3 ? { in: true, text: 'Финалист' } : { in: false, text: `Выбыла в ${w.reached} туре` };
+  if (w.reached >= R) return { in: true, text: R === 3 ? 'В финале' : `В ${R} туре` };
+  return { in: false, text: `Выбыла в ${w.reached} туре` };
+}
+const stageHtml = (w, R) => { const g = stage(w, R); return g ? `<span class="stage ${g.in ? '' : 'out'}">${g.text}</span>` : ''; };
+
+// Места в финале внутри категории: [{w, avg, votes, place}]
+function finalPlaces(list, sm) {
+  const rows = list.filter((w) => w.reached >= 3).map((w) => ({ w, ...statOf(sm, w, 3) }));
+  rows.sort((a, b) => (b.avg ?? -1) - (a.avg ?? -1) || b.votes - a.votes || a.w.id - b.w.id);
+  let place = 0, prev;
+  rows.forEach((r, i) => { if (r.avg !== prev) place = i + 1; prev = r.avg; r.place = r.avg == null ? null : place; });
+  return rows;
 }
 
 const workName = (w) => w.title ? `«${w.title}»` : `Работа №${w.id}`;
@@ -108,17 +139,18 @@ const medal = (p) => ({ 1: '🥇', 2: '🥈', 3: '🥉' }[p] || '');
 
 // ============================================================ оболочка
 let publicCache = null;
+let liveTimer = null;
 
-function shell(title, inner, { nav = true } = {}) {
-  const demo = isDemo ? `<div class="demo-bar">Демо-режим: данные хранятся только в этом браузере.
-    Попробуйте: <a href="#/jury/demo">кабинет жюри</a> · <a href="#/admin">администратор</a> (пароль <b>admin</b>)</div>` : '';
+function shell(title, inner, { nav = true, live = false, bare = false } = {}) {
+  const demo = isDemo && !bare ? `<div class="demo-bar">Демо-режим: данные хранятся только в этом браузере.
+    Попробуйте: <a href="#/jury/demo">кабинет жюри</a> · <a href="#/live">ход голосования</a> · <a href="#/admin">администратор</a> (пароль <b>admin</b>)</div>` : '';
+  document.body.classList.toggle('bare', bare);
   app.innerHTML = `${demo}
-    <header class="top"><a href="#/" class="brand">📷 ${esc(title)}</a>
-      ${nav ? `<nav><a href="#/">Главная</a><a href="#/submit">Подать работу</a></nav>` : ''}</header>
+    ${bare ? '' : `<header class="top"><a href="#/" class="brand">📷 ${esc(title)}</a>
+      ${nav ? `<nav><a href="#/">Главная</a>${live ? '<a href="#/live">Ход голосования</a>' : ''}<a href="#/submit">Подать работу</a></nav>` : ''}</header>`}
     <main>${inner}</main>
     <footer><a href="#/admin">Вход для организаторов</a></footer>`;
   document.title = title;
-  window.scrollTo(0, 0);
   return $('main');
 }
 
@@ -127,9 +159,12 @@ function loading() { app.innerHTML = '<div class="loading">Загрузка…</
 async function route() {
   const h = location.hash.replace(/^#\/?/, '');
   const [page, arg] = h.split('/');
+  if (page !== 'live') { clearInterval(liveTimer); liveTimer = null; }
+  if (page !== 'jury') document.onkeydown = null;
   try {
     if (page === 'submit') return await pageSubmit();
     if (page === 'jury') return await pageJury(decodeURIComponent(arg || ''));
+    if (page === 'live') return await pageLive(arg === 'embed');
     if (page === 'admin') return await pageAdmin(arg || 'works');
     return await pageHome();
   } catch (e) {
@@ -138,40 +173,44 @@ async function route() {
     console.error(e);
   }
 }
-window.addEventListener('hashchange', route);
+window.addEventListener('hashchange', () => { window.scrollTo(0, 0); route(); });
 
 // ============================================================ главная
 async function pageHome() {
   loading();
   const st = publicCache = await api.publicState();
   const s = st.settings;
+  const groups = groupsOf(s);
   let body = `<section class="hero card"><h1>${esc(s.title)}</h1>
     ${s.intro ? `<p class="intro">${esc(s.intro)}</p>` : ''}
-    ${s.submissions_open ? `<a class="btn big" href="#/submit">📤 Подать работу</a>` : `<p class="muted">Приём работ закрыт.</p>`}</section>`;
+    <p>${s.submissions_open ? `<a class="btn big" href="#/submit">📤 Подать работу</a>` : `<span class="muted">Приём работ закрыт.</span>`}
+    ${s.live_public ? ` <a class="btn big ghost" href="#/live">📊 Ход голосования</a>` : ''}</p></section>`;
 
-  if (s.results_public && st.results) {
-    const rk = rankings(st.nominations, st.works, st.results);
-    body += `<h2>Итоги конкурса</h2>` + rk.map(({ nomination, rows }) => `
-      <section class="card"><h3>${esc(nomination.title)}</h3>
-      <div class="podium">${rows.filter((r) => r.place && r.place <= 3).map((r) => `
-        <div class="pod" data-work="${r.work.id}"><img loading="lazy" src="${esc(r.work.photo1)}" alt="">
-          <div><b>${medal(r.place)} ${r.place} место</b><br>${esc(workName(r.work))}<br>
-          <span class="muted">${esc(r.work.author)}${r.work.age ? ', ' + esc(r.work.age) : ''}</span></div></div>`).join('') || '<p class="muted">Пока нет оценок.</p>'}
-      </div></section>`).join('');
+  if (s.results_public && st.stats) {
+    const sm = statMap(st.stats);
+    const cats = categories(st.nominations, groups, st.works);
+    body += `<h2>Итоги конкурса</h2>` + cats.map((c) => {
+      const top = finalPlaces(c.works, sm).filter((r) => r.place && r.place <= 3);
+      return `<section class="card"><h3>${esc(c.title)}</h3><div class="podium">${top.map((r) => `
+        <div class="pod" data-work="${r.w.id}"><img loading="lazy" src="${esc(r.w.photo1)}" alt="">
+          <div><b>${medal(r.place)} ${r.place} место</b><br>${esc(workName(r.w))}<br>
+          <span class="muted">${esc(r.w.author)}${r.w.age ? ', ' + esc(r.w.age) : ''}</span></div></div>`).join('') || '<p class="muted">Нет оценок финала.</p>'}
+        </div></section>`;
+    }).join('');
   } else if (s.gallery_open && st.works.length) {
     body += `<h2>Работы участников</h2>
       <div class="chips" id="nomFilter"><button class="chip on" data-n="">Все (${st.works.length})</button>
       ${st.nominations.map((n) => `<button class="chip" data-n="${n.id}">${esc(n.title)}</button>`).join('')}</div>
       <div class="grid" id="gallery"></div>`;
   }
-  const main = shell(s.title, body);
+  const main = shell(s.title, body, { live: s.live_public });
 
   const gal = $('#gallery', main);
   const drawGallery = (nid) => {
     const list = st.works.filter((w) => !nid || w.nominations.includes(nid));
     gal.innerHTML = list.map((w) => `<div class="tile" data-work="${w.id}">
       <img loading="lazy" src="${esc(w.photo1)}" alt=""><div class="tile-cap"><b>${esc(workName(w))}</b>
-      <span>${esc(w.author)}${w.age ? ', ' + esc(w.age) : ''}</span></div></div>`).join('');
+      <span>${esc(w.author)}${w.age_group ? ' · ' + esc(w.age_group) : ''}</span></div></div>`).join('');
   };
   if (gal) {
     drawGallery(null);
@@ -189,17 +228,92 @@ async function pageHome() {
 
 function workDetailsHtml(w, noms, { showAuthor = true } = {}) {
   const nn = noms.filter((n) => w.nominations.includes(n.id)).map((n) => `<span class="tag">${esc(n.title)}</span>`).join(' ');
+  const gg = w.age_group ? `<span class="tag">${esc(w.age_group)}</span>` : '';
   return `<div class="photos">${[w.photo1, w.photo2].filter(Boolean).map((p) =>
       `<img src="${esc(p)}" data-zoom="${esc(p)}" alt="" title="Нажмите, чтобы увеличить">`).join('')}</div>
     <h2>${esc(workName(w))} <span class="muted small">№${w.id}</span></h2>
     <p class="muted">${showAuthor && w.author ? esc(w.author) : ''}${w.age ? (showAuthor && w.author ? ', ' : '') + 'возраст: ' + esc(w.age) : ''}</p>
-    ${nn ? `<p>${nn}</p>` : ''}
+    ${nn || gg ? `<p>${nn} ${gg}</p>` : ''}
     ${w.description ? `<p class="desc">${esc(w.description)}</p>` : ''}`;
 }
 function showWork(w, noms) { if (w) modal(workDetailsHtml(w, noms), { wide: true }); }
 
+// ============================================================ ход голосования (публичная страница / виджет)
+async function pageLive(embed) {
+  loading();
+  let st = await api.publicState();
+  const s0 = st.settings;
+  if (!s0.live_public) {
+    shell(s0.title, `<div class="card narrow center"><h2>Страница хода голосования пока закрыта</h2>
+      <p><a href="#/">На главную</a></p></div>`, { bare: embed });
+    return;
+  }
+  const main = shell(s0.title, `<div class="card live-head"><div><h1>Ход голосования</h1><p id="lstatus"></p>
+      <p class="muted small" id="lrule"></p></div><div class="muted small" id="lupd"></div></div>
+    <div class="chips" id="lcats"></div><p class="muted" id="lsum"></p><div class="grid" id="lgrid"></div>`,
+  { live: true, bare: embed });
+  let cat = ss.get('live-cat');
+
+  function draw() {
+    const s = st.settings, R = s.round;
+    const sm = statMap(st.stats);
+    const cats = categories(st.nominations, groupsOf(s), st.works);
+    if (!cats.find((c) => c.key === cat)) cat = cats[0]?.key;
+    $('#lstatus', main).innerHTML = R >= 1 && R <= 3 && !st.vote_block
+      ? `<span class="dot"></span><b>${roundTitle(R)}</b> — жюри голосует прямо сейчас`
+      : `<b>${roundTitle(R)}</b>${st.vote_block && R >= 1 && R <= 3 ? ' · ' + esc(st.vote_block) : ''}`;
+    $('#lrule', main).textContent = R >= 1 && R <= 2
+      ? `Чтобы пройти дальше, работе нужно голосов «1»: ${thresholdOf(s, st.jurors_count, R)} (всего в жюри: ${st.jurors_count}).`
+      : R === 3 ? `В финале жюри ставит баллы от 1 до ${s.max_score}. Места — по среднему баллу.` : '';
+    $('#lupd', main).textContent = 'Обновлено ' + new Date().toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+    $('#lcats', main).innerHTML = cats.map((c) => {
+      const inCnt = R >= 1 ? c.works.filter((w) => stage(w, R)?.in).length : c.works.length;
+      return `<button class="chip ${c.key === cat ? 'on' : ''}" data-k="${esc(c.key)}">${esc(c.title)} <small>${inCnt}/${c.works.length}</small></button>`;
+    }).join('') || '<p class="muted">Работ пока нет.</p>';
+    const c = cats.find((x) => x.key === cat);
+    if (!c) { $('#lgrid', main).innerHTML = ''; $('#lsum', main).textContent = ''; return; }
+    const places = new Map(finalPlaces(c.works, sm).map((r) => [r.w.id, r.place]));
+    const cr = Math.min(Math.max(R, 1), 3);
+    const key = (w) => {
+      const g = stage(w, R);
+      const st3 = statOf(sm, w, 3), stc = statOf(sm, w, Math.min(w.reached, cr));
+      return [g?.in ? 0 : 1, -w.reached, -(R >= 3 ? (st3.avg ?? -1) : stc.votes), w.id];
+    };
+    const list = [...c.works].sort((a, b) => { const x = key(a), y = key(b); for (let i = 0; i < x.length; i++) if (x[i] !== y[i]) return x[i] - y[i]; return 0; });
+    const inCnt = list.filter((w) => stage(w, R)?.in).length;
+    $('#lsum', main).textContent = R >= 1 ? `Работ в категории: ${list.length}. ${R >= 4 ? 'Финалистов' : 'Продолжают борьбу'}: ${inCnt}. Выбыли: ${list.length - inCnt}.`
+      : `Работ в категории: ${list.length}.`;
+    $('#lgrid', main).innerHTML = list.map((w) => {
+      const g = stage(w, R);
+      const rounds = [];
+      for (let r = 1; r <= Math.min(cr, w.reached); r++) {
+        const x = statOf(sm, w, r);
+        rounds.push(r < 3 ? `<span>${r} тур: <b>${x.votes}</b> × «1»</span>` : `<span>финал: <b>${x.avg ?? '—'}</b>${x.votes ? ` (${x.votes} оц.)` : ''}</span>`);
+      }
+      const p = places.get(w.id);
+      return `<div class="tile ${g && !g.in ? 'out' : ''}" data-work="${w.id}">
+        ${p && p <= 3 && R >= 3 ? `<span class="place">${medal(p)} ${p}</span>` : ''}
+        <img loading="lazy" src="${esc(w.photo1)}" alt="">
+        <div class="tile-cap"><b>№${w.id} ${esc(w.title || '')}</b><span>${esc(w.author)}</span>
+        ${R >= 1 ? `<div class="rounds">${rounds.join('')}</div><div>${stageHtml(w, R)}</div>` : ''}</div></div>`;
+    }).join('');
+  }
+  draw();
+  $('#lcats', main).onclick = (e) => { const b = e.target.closest('.chip'); if (b) { cat = b.dataset.k; ss.set('live-cat', cat); draw(); } };
+  main.addEventListener('click', (e) => {
+    const t = e.target.closest('[data-work]');
+    if (t) showWork(st.works.find((w) => w.id === Number(t.dataset.work)), st.nominations);
+  });
+  clearInterval(liveTimer);
+  liveTimer = setInterval(async () => {
+    if (!location.hash.startsWith('#/live')) { clearInterval(liveTimer); return; }
+    if (document.hidden || $('.modal-bg')) return;
+    try { st = await api.publicState(); if (st.settings.live_public) draw(); } catch { /* попробуем в следующий раз */ }
+  }, 15000);
+}
+
 // ============================================================ форма работы
-function workFormHtml(w, noms, { admin = false } = {}) {
+function workFormHtml(w, noms, groups, { admin = false } = {}) {
   w = w || { nominations: [] };
   const photo = (i, url, req) => `
     <label class="photo-pick ${url ? 'has' : ''}">
@@ -207,19 +321,23 @@ function workFormHtml(w, noms, { admin = false } = {}) {
       <img class="preview" ${url ? `src="${esc(url)}"` : ''} alt="">
       <span class="ph">📷 ${i === 1 ? 'Фото 1' : 'Фото 2'}${req ? ' *' : ''}<br><small>нажмите, чтобы выбрать</small></span>
     </label>`;
+  const gl = [...groups];
+  if (w.age_group && !gl.includes(w.age_group)) gl.push(w.age_group);
   return `<form class="work-form">
     <div class="row2">
       <label>Автор (имя и фамилия) *<input name="author" required maxlength="200" value="${esc(w.author)}"></label>
       <label>Возраст<input name="age" maxlength="50" value="${esc(w.age)}" placeholder="например, 9 лет"></label>
     </div>
+    ${gl.length ? `<label>Возрастная группа ${admin ? '' : '*'}<select name="age_group" ${admin ? '' : 'required'}>
+      <option value="">— выберите —</option>${gl.map((g) => `<option ${w.age_group === g ? 'selected' : ''}>${esc(g)}</option>`).join('')}</select></label>` : ''}
+    ${noms.length ? `<fieldset><legend>Номинация ${admin ? '' : '*'}</legend>
+      ${noms.map((n) => `<label class="check"><input type="radio" name="nom" value="${n.id}" ${w.nominations.includes(n.id) ? 'checked' : ''} ${admin ? '' : 'required'}>
+        ${esc(n.title)}${n.description ? ` <small class="muted">— ${esc(n.description)}</small>` : ''}</label>`).join('')}
+    </fieldset>` : ''}
     <label>Контакт для связи (телефон или e-mail)<input name="contact" maxlength="300" value="${esc(w.contact)}">
       <small class="muted">Виден только организаторам</small></label>
     <label>Название работы<input name="title" maxlength="300" value="${esc(w.title)}"></label>
     <label>Описание<textarea name="description" rows="4" maxlength="5000">${esc(w.description)}</textarea></label>
-    ${noms.length ? `<fieldset><legend>Номинации ${admin ? '' : '*'}</legend>
-      ${noms.map((n) => `<label class="check"><input type="checkbox" name="nom" value="${n.id}" ${w.nominations.includes(n.id) ? 'checked' : ''}>
-        ${esc(n.title)}${n.description ? ` <small class="muted">— ${esc(n.description)}</small>` : ''}</label>`).join('')}
-    </fieldset>` : ''}
     <div class="row2 photos-pick">${photo(1, w.photo1, true)}${photo(2, w.photo2, false)}</div>
     ${admin ? `<label>Статус<select name="status">${Object.entries(STATUS).map(([k, v]) =>
       `<option value="${k}" ${(w.status || 'approved') === k ? 'selected' : ''}>${v}</option>`).join('')}</select></label>`
@@ -239,7 +357,7 @@ function bindPhotoPreviews(form) {
 async function readWorkForm(form, existing = {}, { requireNom = false } = {}) {
   const fd = new FormData(form);
   const noms = fd.getAll('nom').map(Number);
-  if (requireNom && $$('input[name=nom]', form).length && !noms.length) throw new Error('Выберите хотя бы одну номинацию');
+  if (requireNom && $$('input[name=nom]', form).length && !noms.length) throw new Error('Выберите номинацию');
   const bar = $('.progress', form);
   const btn = $('button[type=submit]', form);
   btn.disabled = true;
@@ -260,7 +378,7 @@ async function readWorkForm(form, existing = {}, { requireNom = false } = {}) {
     return {
       ...existing,
       author: fd.get('author').trim(), age: fd.get('age').trim(), contact: fd.get('contact').trim(),
-      title: fd.get('title').trim(), description: fd.get('description').trim(),
+      title: fd.get('title').trim(), description: fd.get('description').trim(), age_group: (fd.get('age_group') ?? existing.age_group ?? '').trim(),
       nominations: noms, photo1: urls[0], photo2: urls[1],
       status: fd.get('status') || existing.status,
     };
@@ -275,12 +393,12 @@ async function pageSubmit() {
   const st = publicCache || (publicCache = await api.publicState());
   const s = st.settings;
   if (!s.submissions_open) {
-    shell(s.title, `<div class="card"><h2>Приём работ закрыт</h2><p><a href="#/">На главную</a></p></div>`);
+    shell(s.title, `<div class="card"><h2>Приём работ закрыт</h2><p><a href="#/">На главную</a></p></div>`, { live: s.live_public });
     return;
   }
   const main = shell(s.title, `<div class="card narrow"><h1>Подать работу</h1>
     <p class="muted">Заполните форму и прикрепите фотографии работы. Поля со звёздочкой обязательны.</p>
-    ${workFormHtml(null, st.nominations)}</div>`);
+    ${workFormHtml(null, st.nominations, groupsOf(s))}</div>`, { live: s.live_public });
   const form = $('form', main);
   bindPhotoPreviews(form);
   form.onsubmit = async (e) => {
@@ -308,114 +426,140 @@ async function pageJury(token) {
   if (!token) throw new Error('Откройте личную ссылку, которую прислал организатор.');
   const st = await api.juryState(token);
   const s = st.settings;
+  const R = s.round, r = curRound(s);
+  const final = r === 3;
+  const canVote = !st.vote_block;
   const max = s.max_score;
-  const my = new Map(st.scores.map((x) => [x.nomination_id + ':' + x.work_id, x]));
-  const noms = st.nominations;
-  const worksIn = (nid) => st.works.filter((w) => w.nominations.includes(nid));
-  const state = { nom: Number(ss.get('jury-nom')) || noms[0]?.id, mode: 'one', idx: {}, auto: true };
-  if (!noms.find((n) => n.id === state.nom)) state.nom = noms[0]?.id;
+  const my = new Map(st.votes.filter((v) => v.round === r).map((v) => [v.work_id, v]));
+  const cats = categories(st.nominations, groupsOf(s), st.works);
+  const state = { cat: ss.get('jury-cat'), mode: 'one', idx: {}, auto: true };
+  if (!cats.find((c) => c.key === state.cat)) state.cat = cats[0]?.key;
+  const isDone = (w) => (final ? my.get(w.id)?.value != null : my.has(w.id));
+  const catOf = () => cats.find((c) => c.key === state.cat);
+
+  const intro = R <= 0 ? 'Голосование ещё не началось. Можно заранее посмотреть работы.'
+    : R >= 4 ? 'Голосование завершено. Спасибо за работу в жюри!'
+    : final ? `Финал: поставьте каждой работе балл от 1 до ${max}. Победители определятся по среднему баллу.`
+    : `${r} тур: откройте каждую работу. Если она достойна следующего тура — нажмите «1». Просмотр засчитывается сам (как лайк под постом).`;
 
   const main = shell(s.title, `<div class="jury-head card">
-      <div><h1>Кабинет жюри</h1><p class="muted">${esc(st.juror.name)} · оценки сохраняются автоматически</p></div>
+      <div><h1>Кабинет жюри</h1><p class="muted">${esc(st.juror.name)} · ${roundTitle(R)} · всё сохраняется автоматически</p></div>
       <div class="jury-total" id="total"></div></div>
-    ${s.voting_open ? '' : '<div class="card warn">Голосование сейчас закрыто — оценки можно только просматривать.</div>'}
-    <div class="chips" id="noms"></div>
+    <div class="card ${canVote ? '' : 'warn'}">${esc(intro)}${!canVote && R >= 1 && R <= 3 ? `<br><b>${esc(st.vote_block)}</b>` : ''}</div>
+    <div class="chips" id="cats"></div>
     <div class="toolbar"><div class="seg"><button data-mode="one">По одной</button><button data-mode="grid">Все работы</button></div>
-      <label class="check small"><input type="checkbox" id="auto" checked> переходить к следующей после оценки</label></div>
+      <label class="check small"><input type="checkbox" id="auto" checked> переходить к следующей после голоса</label></div>
     <div id="pane"></div>`, { nav: false });
 
-  const doneCount = (nid) => worksIn(nid).filter((w) => my.has(nid + ':' + w.id)).length;
   function drawHead() {
-    const total = noms.reduce((a, n) => a + worksIn(n.id).length, 0);
-    const done = noms.reduce((a, n) => a + doneCount(n.id), 0);
-    $('#total').innerHTML = `<b>${done}</b> из ${total}<div class="bar"><div style="width:${total ? (done / total) * 100 : 0}%"></div></div>`;
-    $('#noms').innerHTML = noms.map((n) => {
-      const all = worksIn(n.id).length, d = doneCount(n.id);
-      return `<button class="chip ${n.id === state.nom ? 'on' : ''} ${all && d === all ? 'done' : ''}" data-n="${n.id}">
-        ${esc(n.title)} <small>${d}/${all}</small></button>`;
-    }).join('') || '<p class="muted">Номинации ещё не созданы.</p>';
+    const all = st.works.length, done = st.works.filter(isDone).length;
+    const ones = final ? 0 : st.works.filter((w) => my.get(w.id)?.value === 1).length;
+    $('#total').innerHTML = `${final ? 'Оценено' : 'Просмотрено'} <b>${done}</b> из ${all}${final ? '' : `<br><small>отмечено «1»: <b>${ones}</b></small>`}
+      <div class="bar"><div style="width:${all ? (done / all) * 100 : 0}%"></div></div>`;
+    $('#cats').innerHTML = cats.map((c) => {
+      const d = c.works.filter(isDone).length;
+      return `<button class="chip ${c.key === state.cat ? 'on' : ''} ${d === c.works.length ? 'done' : ''}" data-k="${esc(c.key)}">
+        ${esc(c.title)} <small>${d}/${c.works.length}</small></button>`;
+    }).join('') || '<p class="muted">Работ пока нет.</p>';
     $$('.seg button').forEach((b) => b.classList.toggle('on', b.dataset.mode === state.mode));
   }
 
   function drawPane() {
     drawHead();
     const pane = $('#pane');
-    const list = worksIn(state.nom);
-    if (!list.length) { pane.innerHTML = '<div class="card muted">В этой номинации пока нет работ.</div>'; return; }
+    const list = catOf()?.works || [];
+    if (!list.length) { pane.innerHTML = '<div class="card muted">Здесь пока нет работ.</div>'; return; }
     if (state.mode === 'grid') {
       pane.innerHTML = `<div class="grid">${list.map((w, i) => {
-        const sc = my.get(state.nom + ':' + w.id);
-        return `<div class="tile ${sc ? 'scored' : ''}" data-i="${i}"><img loading="lazy" src="${esc(w.photo1)}" alt="">
-          <span class="badge">${sc ? sc.score : '—'}</span>
+        const v = my.get(w.id);
+        const badge = final ? (v?.value ?? '—') : v?.value === 1 ? '1' : v ? '👁' : '—';
+        return `<div class="tile ${isDone(w) ? 'scored' : ''}" data-i="${i}"><img loading="lazy" src="${esc(w.photo1)}" alt="">
+          <span class="badge">${badge}</span>
           <div class="tile-cap"><b>№${w.id} ${esc(w.title || '')}</b></div></div>`;
       }).join('')}</div>`;
       pane.onclick = (e) => {
         const t = e.target.closest('[data-i]'); if (!t) return;
-        state.idx[state.nom] = Number(t.dataset.i); state.mode = 'one'; drawPane();
+        state.idx[state.cat] = Number(t.dataset.i); state.mode = 'one'; drawPane();
       };
       return;
     }
     pane.onclick = null;
-    let i = state.idx[state.nom];
-    if (i == null) { i = list.findIndex((w) => !my.has(state.nom + ':' + w.id)); if (i < 0) i = 0; }
+    let i = state.idx[state.cat];
+    if (i == null) { i = list.findIndex((w) => !isDone(w)); if (i < 0) i = 0; }
     i = Math.max(0, Math.min(i, list.length - 1));
-    state.idx[state.nom] = i;
+    state.idx[state.cat] = i;
     const w = list[i];
-    const cur = my.get(state.nom + ':' + w.id);
-    const nomTitle = noms.find((n) => n.id === state.nom)?.title;
+    const cur = my.get(w.id);
+    const voteUi = R < 1 || R > 3 ? '' : final
+      ? `<div class="score-title">Ваш балл:</div>
+        <div class="scores">${Array.from({ length: max }, (_, k) => k + 1).map((v) =>
+          `<button class="sc ${cur?.value === v ? 'on' : ''}" data-v="${v}" ${canVote ? '' : 'disabled'}>${v}</button>`).join('')}</div>`
+      : `<button class="one-btn ${cur?.value === 1 ? 'on' : ''}" id="one" ${canVote ? '' : 'disabled'}>
+          ${cur?.value === 1 ? '✔ «1» — работа проходит дальше (нажмите, чтобы снять)' : '«1» — пропустить в следующий тур'}</button>`;
     pane.innerHTML = `<div class="card jury-card">
       <div class="jury-nav"><button class="btn ghost" id="prev" ${i === 0 ? 'disabled' : ''}>← Назад</button>
         <span><b>${i + 1}</b> / ${list.length}</span>
         <button class="btn ghost" id="next" ${i === list.length - 1 ? 'disabled' : ''}>Далее →</button></div>
-      ${workDetailsHtml(w, noms, { showAuthor: !s.blind_judging })}
-      <div class="score-box"><div class="score-title">Ваша оценка в номинации «${esc(nomTitle)}»:</div>
-        <div class="scores">${Array.from({ length: max }, (_, k) => k + 1).map((v) =>
-          `<button class="sc ${cur?.score === v ? 'on' : ''}" data-v="${v}" ${s.voting_open ? '' : 'disabled'}>${v}</button>`).join('')}</div>
-        <textarea id="comment" rows="2" placeholder="Комментарий (необязательно)" ${s.voting_open ? '' : 'disabled'}>${esc(cur?.comment || '')}</textarea>
+      ${workDetailsHtml(w, st.nominations, { showAuthor: !s.blind_judging })}
+      <div class="score-box">${voteUi}
         <div class="row-btns">
-          ${cur && s.voting_open ? '<button class="btn ghost small" id="clear">Сбросить оценку</button>' : '<span></span>'}
-          <button class="btn ghost small" id="nextUnscored">К следующей неоценённой ⏭</button></div>
+          ${final && cur?.value != null && canVote ? '<button class="btn ghost small" id="clear">Сбросить балл</button>' : '<span></span>'}
+          <button class="btn ghost small" id="nextTodo">К следующей ${final ? 'неоценённой' : 'непросмотренной'} ⏭</button></div>
       </div></div>`;
 
-    const go = (d) => { state.idx[state.nom] = i + d; drawPane(); };
+    // «лайк»: отмечаем просмотр
+    if (canVote && !cur) {
+      api.juryView(token, w.id).then(() => { if (!my.has(w.id)) my.set(w.id, { work_id: w.id, round: r, value: null }); drawHead(); }).catch(() => {});
+    }
+
+    const go = (d) => { state.idx[state.cat] = i + d; drawPane(); };
     $('#prev').onclick = () => go(-1);
     $('#next').onclick = () => go(1);
-    $('#nextUnscored').onclick = () => {
+    $('#nextTodo').onclick = () => {
       const order = [...list.slice(i + 1), ...list.slice(0, i + 1)];
-      const nxt = order.find((x) => !my.has(state.nom + ':' + x.id));
+      const nxt = order.find((x) => !isDone(x) && x.id !== w.id);
       if (!nxt) {
-        const other = noms.find((n) => doneCount(n.id) < worksIn(n.id).length);
-        if (other) { toast(`В этой номинации всё оценено. Переходим в «${other.title}»`); state.nom = other.id; delete state.idx[other.id]; drawPane(); }
-        else toast('🎉 Вы оценили все работы во всех номинациях. Спасибо!');
+        const other = cats.find((c) => c.works.some((x) => !isDone(x) && x.id !== w.id));
+        if (other) { toast(`Здесь всё готово. Переходим в «${other.title}»`); state.cat = other.key; delete state.idx[other.key]; drawPane(); }
+        else toast('🎉 Вы прошли все работы. Спасибо!');
         return;
       }
-      state.idx[state.nom] = list.indexOf(nxt); drawPane();
+      state.idx[state.cat] = list.indexOf(nxt); drawPane();
     };
-    const save = async (score) => {
-      const comment = $('#comment').value.trim();
+    const after = () => {
+      drawHead();
+      if (!state.auto) return drawPane();
+      setTimeout(() => {
+        if (state.idx[state.cat] !== i) return;
+        if (i < list.length - 1) go(1); else $('#nextTodo')?.click();
+      }, 400);
+    };
+    const save = async (value) => {
       try {
-        await api.juryScore(token, w.id, state.nom, score, comment);
-        const k = state.nom + ':' + w.id;
-        if (score == null) my.delete(k); else my.set(k, { work_id: w.id, nomination_id: state.nom, score, comment });
+        await api.juryVote(token, w.id, value);
+        my.set(w.id, { work_id: w.id, round: r, value });
         return true;
       } catch (e) { showErr(e); return false; }
+    };
+    if ($('#one')) $('#one').onclick = async () => {
+      const v = cur?.value === 1 ? null : 1;
+      if (!(await save(v))) return drawPane();
+      toast(v ? '«1» поставлена' : '«1» снята');
+      if (v) after(); else drawPane();
     };
     $$('.sc', pane).forEach((b) => (b.onclick = async () => {
       const v = Number(b.dataset.v);
       $$('.sc', pane).forEach((x) => x.classList.toggle('on', x === b));
       if (!(await save(v))) return drawPane();
-      toast(`Оценка ${v} сохранена`);
-      drawHead();
-      if (state.auto && i < list.length - 1) setTimeout(() => { if (state.idx[state.nom] === i) go(1); }, 350);
-      else if (state.auto) setTimeout(() => $('#nextUnscored')?.click(), 350);
+      toast(`Балл ${v} сохранён`);
+      after();
     }));
-    $('#comment').onchange = async () => { const c = my.get(state.nom + ':' + w.id); if (c && await save(c.score)) toast('Комментарий сохранён'); };
     if ($('#clear')) $('#clear').onclick = async () => { if (await save(null)) drawPane(); };
   }
 
-  $('#noms').onclick = (e) => {
+  $('#cats').onclick = (e) => {
     const b = e.target.closest('.chip'); if (!b) return;
-    state.nom = Number(b.dataset.n); ss.set('jury-nom', state.nom); drawPane();
+    state.cat = b.dataset.k; ss.set('jury-cat', state.cat); drawPane();
   };
   $('.seg').onclick = (e) => { const b = e.target.closest('button'); if (b) { state.mode = b.dataset.mode; drawPane(); } };
   $('#auto').onchange = (e) => (state.auto = e.target.checked);
@@ -423,15 +567,15 @@ async function pageJury(token) {
     if (!location.hash.startsWith('#/jury') || state.mode !== 'one' || /INPUT|TEXTAREA|SELECT/.test(e.target.tagName) || $('.lightbox,.modal-bg')) return;
     if (e.key === 'ArrowLeft') $('#prev')?.click();
     if (e.key === 'ArrowRight') $('#next')?.click();
-    const n = e.key === '0' ? 10 : Number(e.key);
-    if (n >= 1 && n <= max) $(`.sc[data-v="${n}"]`)?.click();
+    if (!final && e.key === '1') $('#one')?.click();
+    if (final) { const n = e.key === '0' ? 10 : Number(e.key); if (n >= 1 && n <= max) $(`.sc[data-v="${n}"]`)?.click(); }
   };
   drawPane();
 }
 
 // ============================================================ администратор
 const PASS_KEY = 'konkurs-admin-pass';
-const TABS = { works: 'Работы', import: 'Загрузка пачкой', noms: 'Номинации', jury: 'Жюри', results: 'Итоги', settings: 'Настройки' };
+const TABS = { works: 'Работы', import: 'Загрузка пачкой', noms: 'Номинации и группы', jury: 'Жюри', rounds: 'Туры', results: 'Итоги', settings: 'Настройки' };
 
 async function pageAdmin(tab) {
   const pass = ss.get(PASS_KEY);
@@ -444,15 +588,18 @@ async function pageAdmin(tab) {
     throw e;
   }
   if (!TABS[tab]) tab = 'works';
+  st.groups = groupsOf(st.settings);
+  st.stats = aggregate(st.votes.filter((v) => st.works.some((w) => w.id === v.work_id && w.status === 'approved')));
   const pending = st.works.filter((w) => w.status === 'pending').length;
+  const R = st.settings.round;
   const main = shell(st.settings.title + ' — управление', `
     <div class="admin-tabs">${Object.entries(TABS).map(([k, v]) =>
-      `<a href="#/admin/${k}" class="${k === tab ? 'on' : ''}">${v}${k === 'works' && pending ? ` <span class="pill">${pending}</span>` : ''}</a>`).join('')}
+      `<a href="#/admin/${k}" class="${k === tab ? 'on' : ''}">${v}${k === 'works' && pending ? ` <span class="pill">${pending}</span>` : ''}${k === 'rounds' && R >= 1 && R <= 3 && !st.vote_block ? ' <span class="dot"></span>' : ''}</a>`).join('')}
       <button class="btn ghost small" id="logout">Выйти</button></div>
-    <div id="tab"></div>`);
+    <div id="tab"></div>`, { live: st.settings.live_public });
   $('#logout').onclick = () => { ss.del(PASS_KEY); location.hash = '#/'; };
   const ctx = { pass, st, el: $('#tab', main), reload: () => pageAdmin(tab) };
-  ({ works: adminWorks, import: adminImport, noms: adminNoms, jury: adminJury, results: adminResults, settings: adminSettings })[tab](ctx);
+  ({ works: adminWorks, import: adminImport, noms: adminNoms, jury: adminJury, rounds: adminRounds, results: adminResults, settings: adminSettings })[tab](ctx);
 }
 
 function adminLogin(err) {
@@ -470,13 +617,16 @@ function adminLogin(err) {
 
 // ---------- Работы
 function adminWorks({ pass, st, el, reload }) {
-  const f = { status: ss.get('aw-status') || '', nom: '', q: '' };
+  const f = { status: ss.get('aw-status') || '', nom: '', grp: '', q: '' };
+  const R = st.settings.round;
   const nomTitle = (id) => st.nominations.find((n) => n.id === id)?.title || '?';
   el.innerHTML = `<div class="toolbar wrap">
       <button class="btn" id="add">＋ Добавить работу</button>
       <select id="fs"><option value="">Все статусы</option>${Object.entries(STATUS).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select>
       <select id="fn"><option value="">Все номинации</option><option value="-1">Без номинации</option>
         ${st.nominations.map((n) => `<option value="${n.id}">${esc(n.title)}</option>`).join('')}</select>
+      <select id="fg"><option value="">Все группы</option><option value="-1">Без группы</option>
+        ${st.groups.map((g) => `<option>${esc(g)}</option>`).join('')}</select>
       <input id="fq" type="search" placeholder="Поиск: автор, название, №">
       <button class="btn ghost" id="approveAll">✔ Принять все на проверке</button>
     </div><p class="muted" id="cnt"></p><div id="list" class="wlist"></div>`;
@@ -486,6 +636,7 @@ function adminWorks({ pass, st, el, reload }) {
     const q = f.q.toLowerCase();
     const list = st.works.filter((w) => (!f.status || w.status === f.status)
       && (!f.nom || (f.nom === '-1' ? !w.nominations.length : w.nominations.includes(Number(f.nom))))
+      && (!f.grp || (f.grp === '-1' ? !st.groups.includes(w.age_group) : w.age_group === f.grp))
       && (!q || `${w.id} ${w.author} ${w.title} ${w.contact}`.toLowerCase().includes(q)));
     $('#cnt').textContent = `Показано работ: ${list.length} из ${st.works.length}`;
     $('#list').innerHTML = list.map((w) => `<div class="wrow st-${w.status}" data-id="${w.id}">
@@ -493,7 +644,9 @@ function adminWorks({ pass, st, el, reload }) {
       ${w.photo2 ? `<img loading="lazy" src="${esc(w.photo2)}" data-zoom="${esc(w.photo2)}" alt="">` : '<span class="noimg">нет 2-го фото</span>'}
       <div class="winfo"><b>№${w.id} ${esc(w.title || 'без названия')}</b>
         <span>${esc(w.author)}${w.age ? ', ' + esc(w.age) : ''}${w.contact ? ' · ' + esc(w.contact) : ''}</span>
-        <span>${w.nominations.map((n) => `<span class="tag">${esc(nomTitle(n))}</span>`).join(' ') || '<span class="tag warn">нет номинации</span>'}</span></div>
+        <span>${w.nominations.map((n) => `<span class="tag">${esc(nomTitle(n))}</span>`).join(' ') || '<span class="tag warn">нет номинации</span>'}
+          ${w.age_group ? `<span class="tag">${esc(w.age_group)}</span>` : '<span class="tag warn">нет группы</span>'}
+          ${w.status === 'approved' ? stageHtml(w, R) : ''}</span></div>
       <div class="wact"><span class="status">${STATUS[w.status]}</span>
         ${w.status !== 'approved' ? '<button class="btn small" data-a="approved">Принять</button>' : ''}
         ${w.status !== 'rejected' ? '<button class="btn ghost small" data-a="rejected">Отклонить</button>' : ''}
@@ -503,6 +656,7 @@ function adminWorks({ pass, st, el, reload }) {
   draw();
   $('#fs').onchange = (e) => { f.status = e.target.value; ss.set('aw-status', f.status); draw(); };
   $('#fn').onchange = (e) => { f.nom = e.target.value; draw(); };
+  $('#fg').onchange = (e) => { f.grp = e.target.value; draw(); };
   $('#fq').oninput = (e) => { f.q = e.target.value; draw(); };
   $('#add').onclick = () => editWork(null);
   $('#approveAll').onclick = async () => {
@@ -518,7 +672,7 @@ function adminWorks({ pass, st, el, reload }) {
     try {
       if (b.dataset.a === 'edit') return editWork(w);
       if (b.dataset.a === 'del') {
-        if (!confirm(`Удалить работу №${id} вместе с оценками?`)) return;
+        if (!confirm(`Удалить работу №${id} вместе с голосами жюри?`)) return;
         await api.adminDeleteWork(pass, id);
         st.works = st.works.filter((x) => x.id !== id);
       } else {
@@ -530,7 +684,7 @@ function adminWorks({ pass, st, el, reload }) {
   };
 
   function editWork(w) {
-    const m = modal(`<h2>${w ? 'Работа №' + w.id : 'Новая работа'}</h2>${workFormHtml(w, st.nominations, { admin: true })}`, { wide: true });
+    const m = modal(`<h2>${w ? 'Работа №' + w.id : 'Новая работа'}</h2>${workFormHtml(w, st.nominations, st.groups, { admin: true })}`, { wide: true });
     const form = $('form', m.el);
     bindPhotoPreviews(form);
     $$('[required]', form).forEach((x) => x.name?.startsWith('file') && w && x.removeAttribute('required'));
@@ -547,15 +701,15 @@ function adminWorks({ pass, st, el, reload }) {
 }
 
 // ---------- Загрузка пачкой
-function adminImport({ pass, st, el, reload }) {
+function adminImport({ pass, st, el }) {
   el.innerHTML = `<div class="card">
     <h2>Загрузка многих работ сразу</h2>
-    <p>Удобно, если работы уже собраны (например, пришли по почте или в мессенджер).</p>
+    <p>Удобно, если работы уже собраны (например, пришли по почте, в мессенджер или опубликованы постами в группе).</p>
     <ol class="steps">
       <li>Переименуйте фото так, чтобы в начале имени был <b>номер работы</b>: <code>1_1.jpg</code>, <code>1_2.jpg</code>, <code>2_1.jpg</code>, <code>2_2.jpg</code>… (подойдёт и <code>001-а.jpg</code>, <code>001-б.jpg</code>).</li>
       <li>Необязательно: таблица (Excel → «Сохранить как CSV») с колонками
-        <code>номер; автор; возраст; название; описание; номинации; контакт</code>.
-        Номинации пишите через запятую или «|». Новые номинации создадутся сами.
+        <code>номер; автор; возраст; группа; номинация; название; описание; контакт</code>.
+        Группа — одна из: ${st.groups.map((g) => `<b>${esc(g)}</b>`).join(', ') || '—'}. Новые номинации создадутся сами.
         <a href="#" id="tpl">Скачать образец таблицы</a></li>
       <li>Выберите файлы ниже и нажмите «Загрузить». Работы сразу получат статус «Принята».</li>
     </ol>
@@ -568,23 +722,24 @@ function adminImport({ pass, st, el, reload }) {
 
   $('#tpl').onclick = (e) => {
     e.preventDefault();
-    downloadCsv('obrazec.csv', [['номер', 'автор', 'возраст', 'название', 'описание', 'номинации', 'контакт'],
-      ['1', 'Иванова Мария', '9 лет', 'Летний луг', 'Рисунок гуашью', st.nominations[0]?.title || 'Природа', '+7 900 000-00-00']]);
+    downloadCsv('obrazec.csv', [['номер', 'автор', 'возраст', 'группа', 'номинация', 'название', 'описание', 'контакт'],
+      ['1', 'Иванова Мария', '9 лет', st.groups[1] || 'Школьники', st.nominations[0]?.title || 'Город и село', 'Родная улица', '', '+7 900 000-00-00']]);
   };
 
+  const groupLc = new Map(st.groups.map((g) => [g.toLowerCase(), g]));
   let plan = [];
   async function build() {
     const files = [...$('#pics').files];
-    const groups = new Map();
+    const byNumFiles = new Map();
     const bad = [];
     for (const f of files) {
       const m = f.name.match(/^\s*0*(\d+)/);
       if (!m) { bad.push(f.name); continue; }
       const n = Number(m[1]);
-      if (!groups.has(n)) groups.set(n, []);
-      groups.get(n).push(f);
+      if (!byNumFiles.has(n)) byNumFiles.set(n, []);
+      byNumFiles.get(n).push(f);
     }
-    groups.forEach((g) => g.sort((a, b) => a.name.localeCompare(b.name, 'ru', { numeric: true })));
+    byNumFiles.forEach((g) => g.sort((a, b) => a.name.localeCompare(b.name, 'ru', { numeric: true })));
     let rows = [];
     const csvF = $('#csv').files[0];
     if (csvF) {
@@ -596,23 +751,27 @@ function adminImport({ pass, st, el, reload }) {
       const head = all[0].map((h) => h.trim().toLowerCase());
       const col = (names) => head.findIndex((h) => names.some((n) => h.startsWith(n)));
       const c = { num: col(['номер', '№', 'n', 'id']), author: col(['автор', 'фио', 'имя']), age: col(['возраст', 'класс']),
-        title: col(['назв']), desc: col(['опис']), noms: col(['номин']), contact: col(['контакт', 'телефон', 'почта', 'e-mail', 'email']) };
+        group: col(['групп', 'категор']), title: col(['назв']), desc: col(['опис']), noms: col(['номин']),
+        contact: col(['контакт', 'телефон', 'почта', 'e-mail', 'email']) };
       if (c.num < 0) throw new Error('В таблице нет колонки «номер»');
-      rows = all.slice(1).map((r) => ({
-        num: Number(String(r[c.num] || '').replace(/\D/g, '')), author: r[c.author]?.trim() || '', age: r[c.age]?.trim() || '',
-        title: r[c.title]?.trim() || '', description: r[c.desc]?.trim() || '', contact: r[c.contact]?.trim() || '',
-        noms: (r[c.noms] || '').split(/[|,;]/).map((x) => x.trim()).filter(Boolean),
-      })).filter((r) => r.num);
+      rows = all.slice(1).map((r) => {
+        const g = (r[c.group] || '').trim();
+        return { num: Number(String(r[c.num] || '').replace(/\D/g, '')), author: r[c.author]?.trim() || '', age: r[c.age]?.trim() || '',
+          group: groupLc.get(g.toLowerCase()) || g, title: r[c.title]?.trim() || '', description: r[c.desc]?.trim() || '',
+          contact: r[c.contact]?.trim() || '', noms: (r[c.noms] || '').split(/[|,;]/).map((x) => x.trim()).filter(Boolean) };
+      }).filter((r) => r.num);
     }
     const byNum = new Map(rows.map((r) => [r.num, r]));
-    const nums = [...new Set([...groups.keys(), ...byNum.keys()])].sort((a, b) => a - b);
-    plan = nums.map((n) => ({ num: n, row: byNum.get(n) || { author: '', noms: [] }, files: groups.get(n) || [] }));
+    const nums = [...new Set([...byNumFiles.keys(), ...byNum.keys()])].sort((a, b) => a - b);
+    plan = nums.map((n) => ({ num: n, row: byNum.get(n) || { author: '', noms: [], group: '' }, files: byNumFiles.get(n) || [] }));
     const noPhoto = plan.filter((p) => !p.files.length).map((p) => p.num);
     const many = plan.filter((p) => p.files.length > 2).map((p) => p.num);
+    const badGroup = rows.filter((r) => r.group && !st.groups.includes(r.group)).map((r) => r.num);
     $('#preview').innerHTML = plan.length ? `Будет загружено работ: <b>${plan.filter((p) => p.files.length).length}</b>
       (фото: ${files.length - bad.length}${rows.length ? `, строк в таблице: ${rows.length}` : ''}).
       ${noPhoto.length ? `<br><span class="error">Нет фото для номеров: ${noPhoto.join(', ')} — пропустим.</span>` : ''}
       ${many.length ? `<br>Больше двух фото у номеров ${many.join(', ')} — возьмём первые два.` : ''}
+      ${badGroup.length ? `<br><span class="error">Неизвестная возрастная группа у номеров: ${badGroup.join(', ')} — исправьте потом в карточке работы.</span>` : ''}
       ${bad.length ? `<br><span class="error">Имя файла не начинается с номера: ${esc(bad.slice(0, 10).join(', '))}${bad.length > 10 ? '…' : ''}</span>` : ''}` : '';
     $('#go').disabled = !plan.some((p) => p.files.length);
   }
@@ -642,7 +801,8 @@ function adminImport({ pass, st, el, reload }) {
         const urls = [];
         for (const f of p.files.slice(0, 2)) urls.push(await api.uploadPhoto(f));
         const id = await api.adminSaveWork(pass, { author: p.row.author || `Участник №${p.num}`, age: p.row.age, contact: p.row.contact,
-          title: p.row.title, description: p.row.description, photo1: urls[0], photo2: urls[1] || null, status: 'approved', nominations: ids });
+          age_group: p.row.group, title: p.row.title, description: p.row.description, photo1: urls[0], photo2: urls[1] || null,
+          status: 'approved', nominations: ids });
         ok++;
         log.textContent += `✔ №${p.num} → работа №${id}\n`;
       } catch (e) {
@@ -659,11 +819,13 @@ function adminImport({ pass, st, el, reload }) {
   };
 }
 
-// ---------- Номинации
+// ---------- Номинации и группы
 function adminNoms({ pass, st, el, reload }) {
-  const count = (id) => st.works.filter((w) => w.nominations.includes(id) && w.status === 'approved').length;
+  const approved = st.works.filter((w) => w.status === 'approved');
+  const count = (id) => approved.filter((w) => w.nominations.includes(id)).length;
+  const gcount = (g) => approved.filter((w) => w.age_group === g).length;
   el.innerHTML = `<div class="card"><h2>Номинации</h2>
-    <p class="muted">Участник при подаче выбирает номинации сам; вы можете поменять их в карточке работы.</p>
+    <p class="muted">Участник при подаче выбирает одну номинацию; вы можете поменять её в карточке работы.</p>
     <table class="tbl"><thead><tr><th>Порядок</th><th>Название</th><th>Пояснение</th><th>Работ</th><th></th></tr></thead><tbody>
     ${st.nominations.map((n) => `<tr data-id="${n.id}"><td><input type="number" class="w60" name="sort" value="${n.sort}"></td>
       <td><input name="title" value="${esc(n.title)}"></td><td><input name="description" value="${esc(n.description)}"></td>
@@ -672,14 +834,20 @@ function adminNoms({ pass, st, el, reload }) {
     <tr class="new"><td><input type="number" class="w60" name="sort" value="${st.nominations.length + 1}"></td>
       <td><input name="title" placeholder="Новая номинация"></td><td><input name="description" placeholder="Пояснение (необязательно)"></td>
       <td></td><td><button class="btn small" data-a="save">＋ Добавить</button></td></tr>
-    </tbody></table></div>`;
-  el.onclick = async (e) => {
+    </tbody></table></div>
+    <form class="card" id="gf"><h2>Возрастные группы</h2>
+      <p class="muted">Каждая работа относится к номинации и к группе. Голосование и места считаются отдельно в каждой паре
+        «номинация · группа». По одной группе на строку.</p>
+      <textarea name="g" rows="5">${esc(st.groups.join('\n'))}</textarea>
+      <p class="muted small">${st.groups.map((g) => `${esc(g)}: ${gcount(g)}`).join(' · ')}</p>
+      <button class="btn">Сохранить группы</button></form>`;
+  $('table', el).onclick = async (e) => {
     const b = e.target.closest('[data-a]'); if (!b) return;
     const tr = b.closest('tr');
     const id = tr.dataset.id ? Number(tr.dataset.id) : null;
     try {
       if (b.dataset.a === 'del') {
-        if (!confirm('Удалить номинацию? Оценки жюри в ней тоже удалятся.')) return;
+        if (!confirm('Удалить номинацию? Работы останутся, но без этой номинации.')) return;
         await api.adminDeleteNomination(pass, id);
       } else {
         await api.adminSaveNomination(pass, { id, title: $('[name=title]', tr).value, description: $('[name=description]', tr).value,
@@ -688,27 +856,42 @@ function adminNoms({ pass, st, el, reload }) {
       toast('Сохранено'); reload();
     } catch (er) { showErr(er); }
   };
+  $('#gf').onsubmit = async (e) => {
+    e.preventDefault();
+    try { await api.adminSaveSettings(pass, { age_groups: e.target.g.value }); publicCache = null; toast('Группы сохранены'); reload(); }
+    catch (er) { showErr(er); }
+  };
 }
 
 // ---------- Жюри
 function adminJury({ pass, st, el, reload }) {
-  const approved = st.works.filter((w) => w.status === 'approved');
-  const need = approved.reduce((a, w) => a + w.nominations.length, 0);
-  const done = (jid) => st.scores.filter((s) => s.juror_id === jid && approved.some((w) => w.id === s.work_id && w.nominations.includes(s.nomination_id))).length;
+  const R = st.settings.round, r = curRound(st.settings);
+  const eligible = st.works.filter((w) => w.status === 'approved' && w.reached >= r);
+  const ids = new Set(eligible.map((w) => w.id));
+  const mine = (jid) => st.votes.filter((v) => v.juror_id === jid && v.round === r && ids.has(v.work_id));
+  const N = eligible.length;
+  const prog = (jid) => {
+    const m = mine(jid);
+    const seen = m.length, voted = m.filter((v) => v.value != null).length;
+    const d = r === 3 ? voted : seen;
+    return `${r === 3 ? 'оценено' : 'просмотрено'} ${d} / ${N}${r < 3 ? ` · «1»: ${voted}` : ''}
+      <div class="bar"><div style="width:${N ? (d / N) * 100 : 0}%"></div></div>`;
+  };
   el.innerHTML = `<div class="card"><h2>Члены жюри</h2>
-    <p>Каждому члену жюри — <b>личная ссылка</b>. Ни регистрации, ни паролей: открыл ссылку — и оценивает.
+    <p>Каждому члену жюри — <b>личная ссылка</b>. Ни регистрации, ни паролей: открыл ссылку — и голосует.
     Отправьте ссылку в мессенджер. Не публикуйте её в общих чатах.</p>
-    ${st.settings.voting_open ? '<p class="ok-text">Голосование открыто.</p>' : '<p class="warn-text">Голосование закрыто — включите его во вкладке «Настройки», когда работы будут готовы.</p>'}
+    <p>${R >= 1 && R <= 3 ? `${roundTitle(R)}. ${st.vote_block ? `<span class="warn-text">${esc(st.vote_block)}</span>` : '<span class="ok-text">Голосование открыто.</span>'}`
+      : `<span class="warn-text">${roundTitle(R)}.</span>`} Управление — во вкладке <a href="#/admin/rounds">«Туры»</a>.</p>
     <form id="addj" class="toolbar"><input name="n" placeholder="Имя члена жюри, например: о. Николай" required>
       <button class="btn">＋ Добавить</button></form>
-    <table class="tbl"><thead><tr><th>Имя</th><th>Оценено</th><th>Ссылка</th><th></th></tr></thead><tbody>
-    ${st.jurors.map((j) => { const d = done(j.id); return `<tr data-id="${j.id}" data-t="${esc(j.token)}"><td>${esc(j.name)}</td>
-      <td class="nowrap">${d} / ${need}<div class="bar"><div style="width:${need ? (d / need) * 100 : 0}%"></div></div></td>
+    <table class="tbl"><thead><tr><th>Имя</th><th>${R >= 1 ? roundShort(r) : 'Прогресс'}</th><th>Ссылка</th><th></th></tr></thead><tbody>
+    ${st.jurors.map((j) => `<tr data-id="${j.id}" data-t="${esc(j.token)}"><td>${esc(j.name)}</td>
+      <td class="nowrap">${R >= 1 ? prog(j.id) : '—'}</td>
       <td><input readonly value="${esc(juryLink(j.token))}" onclick="this.select()"></td>
       <td class="nowrap"><button class="btn small" data-a="copy">Копировать</button>
       ${navigator.share ? '<button class="btn ghost small" data-a="share">Отправить</button>' : ''}
       <a class="btn ghost small" href="${esc(juryLink(j.token))}" target="_blank">Открыть</a>
-      <button class="btn ghost small danger" data-a="del">Удалить</button></td></tr>`; }).join('') || '<tr><td colspan="4" class="muted">Пока никого нет.</td></tr>'}
+      <button class="btn ghost small danger" data-a="del">Удалить</button></td></tr>`).join('') || '<tr><td colspan="4" class="muted">Пока никого нет.</td></tr>'}
     </tbody></table></div>`;
   $('#addj').onsubmit = async (e) => {
     e.preventDefault();
@@ -719,39 +902,146 @@ function adminJury({ pass, st, el, reload }) {
     const b = e.target.closest('[data-a]'); if (!b) return;
     const tr = b.closest('tr'); const link = juryLink(tr.dataset.t);
     if (b.dataset.a === 'copy') return copy(link);
-    if (b.dataset.a === 'share') return navigator.share({ title: 'Ссылка для жюри', text: 'Ваша личная ссылка для оценки работ:', url: link }).catch(() => {});
+    if (b.dataset.a === 'share') return navigator.share({ title: 'Ссылка для жюри', text: 'Ваша личная ссылка для голосования:', url: link }).catch(() => {});
     if (b.dataset.a === 'del') {
-      if (!confirm('Удалить члена жюри? Все его оценки тоже удалятся.')) return;
+      if (!confirm('Удалить члена жюри? Все его голоса тоже удалятся.')) return;
       try { await api.adminDeleteJuror(pass, Number(tr.dataset.id)); reload(); } catch (er) { showErr(er); }
     }
   };
 }
 
+// ---------- Туры
+function adminRounds({ pass, st, el, reload }) {
+  const s = st.settings, R = s.round;
+  const sm = statMap(st.stats);
+  const approved = st.works.filter((w) => w.status === 'approved');
+  const cats = categories(st.nominations, st.groups, approved);
+  const T = R >= 1 && R <= 2 ? st.thresholds[R] : null;
+  let preview = '';
+  if (T != null) {
+    let tin = 0, tpass = 0;
+    const rows = cats.map((c) => {
+      const inR = c.works.filter((w) => w.reached >= R);
+      const pass = inR.filter((w) => statOf(sm, w, R).votes >= T).length;
+      tin += inR.length; tpass += pass;
+      return `<tr><td>${esc(c.title)}</td><td>${inR.length}</td><td><b>${pass}</b></td><td>${inR.length - pass}</td></tr>`;
+    }).join('');
+    preview = `<div class="card"><h2>Если завершить ${R} тур сейчас</h2>
+      <p class="muted">Дальше пройдут работы, у которых голосов «1» не меньше <b>${T}</b>.</p>
+      <div class="scroll"><table class="tbl"><thead><tr><th>Категория</th><th>В туре</th><th>Пройдут</th><th>Выбудут</th></tr></thead>
+      <tbody>${rows}<tr><td><b>Всего</b></td><td>${tin}</td><td><b>${tpass}</b></td><td>${tin - tpass}</td></tr></tbody></table></div></div>`;
+  }
+  const btn = (a, label, cls = '') => `<button class="btn ${cls}" data-r="${a}">${label}</button>`;
+  let actions = '';
+  if (R <= 0) actions = btn('start', '▶ Начать 1 тур');
+  else if (R <= 3) {
+    actions = (s.voting_open ? btn('pause', '⏸ Приостановить голосование', 'ghost') : btn('start', `▶ Открыть голосование: ${roundShort(R)}`))
+      + btn('close', R < 3 ? `✔ Завершить ${R} тур и перевести работы дальше` : '🏁 Завершить финал и подвести итоги')
+      + btn('back', '↩ Вернуться к предыдущему туру', 'ghost danger');
+  } else actions = btn('back', '↩ Вернуть финал', 'ghost danger');
+
+  el.innerHTML = `<div class="card"><h2>Туры голосования</h2>
+    <p style="font-size:1.15rem"><b>${roundTitle(R)}</b>${R >= 1 && R <= 3
+      ? (st.vote_block ? ` · <span class="warn-text">${esc(st.vote_block)}</span>` : ' · <span class="ok-text"><span class="dot"></span>жюри может голосовать</span>') : ''}</p>
+    <div class="round-box">${actions}</div>
+    <details><summary>Как устроены туры</summary><ol class="steps">
+      <li><b>1 тур.</b> Жюри открывает каждую работу (просмотр отмечается сам, как лайк под постом) и ставит «1» тем, что достойны 2 тура.
+        Нажмите «Завершить 1 тур» — во 2 тур пройдут работы, набравшие нужное число «1», остальные выбудут.</li>
+      <li><b>2 тур.</b> То же самое, но только среди прошедших работ. После завершения лучшие выходят в финал.</li>
+      <li><b>Финал (3 тур).</b> Жюри ставит финалистам баллы от 1 до ${s.max_score}. Места в каждой категории — по среднему баллу.</li>
+      <li>Голосовать можно только когда тур открыт${s.time_limit ? ` и только с ${s.vote_from}:00 до ${s.vote_to}:00 по Москве` : ''}.
+        Каждая категория «номинация · группа» считается отдельно.</li>
+      <li>Ошиблись — «Вернуться к предыдущему туру»: голоса сохранятся, работы вернутся в прошлый тур.</li></ol></details></div>
+    ${preview}
+    <form class="card" id="rf"><h2>Правила и время</h2>
+      <div class="kv">
+        <label>Дата текущего тура (необязательно)<input type="date" name="round_date" value="${esc(s.round_date || '')}"></label>
+        <label>Голосование с (час, МСК)<input type="number" name="vote_from" min="0" max="23" value="${s.vote_from}"></label>
+        <label>до (час, МСК)<input type="number" name="vote_to" min="1" max="24" value="${s.vote_to}"></label>
+      </div>
+      <label class="check"><input type="checkbox" name="time_limit" ${s.time_limit ? 'checked' : ''}> Ограничивать время голосования этими часами (и датой, если указана)</label>
+      <div class="kv">
+        <label>Голосов «1» для выхода во 2 тур<input type="number" name="pass1" min="0" value="${s.pass1}">
+          <small class="muted">0 = больше половины жюри (сейчас ${st.thresholds[1]})</small></label>
+        <label>Голосов «1» для выхода в финал<input type="number" name="pass2" min="0" value="${s.pass2}">
+          <small class="muted">0 = больше половины жюри (сейчас ${st.thresholds[2]})</small></label>
+        <label>Баллы в финале: от 1 до<input type="number" name="max_score" min="3" max="100" value="${s.max_score}"></label>
+      </div>
+      <button class="btn">Сохранить</button></form>`;
+
+  $('.round-box', el).onclick = async (e) => {
+    const b = e.target.closest('[data-r]'); if (!b) return;
+    const a = b.dataset.r;
+    if (a === 'close') {
+      const msg = R < 3 ? `Завершить ${R} тур? Работы с ${T} и более голосами «1» перейдут в ${R === 2 ? 'финал' : '2 тур'}, остальные выбудут.`
+        : 'Завершить финал? Голосование закроется, места будут подсчитаны по среднему баллу.';
+      if (!confirm(msg)) return;
+    }
+    if (a === 'back' && !confirm('Вернуться к предыдущему туру? Голосование закроется, работы вернутся в прошлый тур (голоса сохранятся).')) return;
+    try {
+      const res = await api.adminRound(pass, a);
+      publicCache = null;
+      toast(a === 'close' && R < 3 ? `Тур завершён. Дальше прошло работ: ${res.moved}` : 'Готово');
+      reload();
+    } catch (er) { showErr(er); }
+  };
+  $('#rf').onsubmit = async (e) => {
+    e.preventDefault();
+    const f = e.target;
+    try {
+      await api.adminSaveSettings(pass, { round_date: f.round_date.value, vote_from: Number(f.vote_from.value), vote_to: Number(f.vote_to.value),
+        time_limit: f.time_limit.checked, pass1: Number(f.pass1.value) || 0, pass2: Number(f.pass2.value) || 0, max_score: Number(f.max_score.value) || 10 });
+      toast('Сохранено'); reload();
+    } catch (er) { showErr(er); }
+  };
+}
+
 // ---------- Итоги
-function adminResults({ st, el }) {
-  const rk = rankings(st.nominations, st.works, aggregate(st.scores));
+function adminResults({ pass, st, el, reload }) {
+  const R = st.settings.round;
+  const sm = statMap(st.stats);
+  const approved = st.works.filter((w) => w.status === 'approved');
+  const cats = categories(st.nominations, st.groups, approved);
   const jurors = st.jurors;
-  const scoreOf = (jid, wid, nid) => st.scores.find((s) => s.juror_id === jid && s.work_id === wid && s.nomination_id === nid);
+  const finalOf = (jid, wid) => st.votes.find((v) => v.juror_id === jid && v.work_id === wid && v.round === 3)?.value;
+  const sorted = (c) => {
+    const places = new Map(finalPlaces(c.works, sm).map((r) => [r.w.id, r.place]));
+    return [...c.works].map((w) => ({ w, place: places.get(w.id) ?? null }))
+      .sort((a, b) => b.w.reached - a.w.reached || (a.place ?? 1e9) - (b.place ?? 1e9)
+        || statOf(sm, b.w, b.w.reached).votes - statOf(sm, a.w, a.w.reached).votes || a.w.id - b.w.id);
+  };
   el.innerHTML = `<div class="toolbar"><button class="btn" id="csv">⬇ Скачать таблицу (Excel)</button>
-    <span class="muted">Место считается по среднему баллу. При равенстве выше та работа, у которой больше оценок.</span></div>
-    ${rk.map(({ nomination, rows }) => `<div class="card"><h2>${esc(nomination.title)} <span class="muted small">${rows.length} работ</span></h2>
-      <div class="scroll"><table class="tbl res"><thead><tr><th>Место</th><th></th><th>Работа</th><th>Средний</th><th>Оценок</th>
+    <span class="muted">${roundTitle(R)}. Места — по среднему баллу финала. «Дошла до» можно поправить вручную.</span></div>
+    ${cats.map((c) => `<div class="card"><h2>${esc(c.title)} <span class="muted small">${c.works.length} работ</span></h2>
+      <div class="scroll"><table class="tbl res"><thead><tr><th>Место</th><th></th><th>Работа</th><th>Дошла до</th>
+        <th>1 тур «1»</th><th>2 тур «1»</th><th>Финал, средний</th>
         ${jurors.map((j) => `<th class="small">${esc(j.name)}</th>`).join('')}</tr></thead><tbody>
-      ${rows.map((r) => `<tr class="${r.place && r.place <= 3 ? 'top' : ''}"><td>${r.place ? medal(r.place) + ' ' + r.place : '—'}</td>
-        <td><img class="thumb" loading="lazy" src="${esc(r.work.photo1)}" data-zoom="${esc(r.work.photo1)}" alt=""></td>
-        <td><b>№${r.work.id} ${esc(r.work.title)}</b><br><span class="muted small">${esc(r.work.author)}${r.work.age ? ', ' + esc(r.work.age) : ''}</span></td>
-        <td><b>${r.avg ?? '—'}</b></td><td>${r.count} / ${jurors.length}</td>
-        ${jurors.map((j) => { const s = scoreOf(j.id, r.work.id, nomination.id); return `<td title="${esc(s?.comment || '')}">${s ? s.score + (s.comment ? ' 💬' : '') : ''}</td>`; }).join('')}
-      </tr>`).join('') || `<tr><td colspan="${5 + jurors.length}" class="muted">Нет принятых работ.</td></tr>`}
-      </tbody></table></div></div>`).join('') || '<div class="card muted">Создайте номинации.</div>'}`;
+      ${sorted(c).map(({ w, place }) => {
+        const s1 = statOf(sm, w, 1), s2 = statOf(sm, w, 2), s3 = statOf(sm, w, 3);
+        return `<tr class="${place && place <= 3 ? 'top' : ''}"><td>${place ? medal(place) + ' ' + place : '—'}</td>
+        <td><img class="thumb" loading="lazy" src="${esc(w.photo1)}" data-zoom="${esc(w.photo1)}" alt=""></td>
+        <td><b>№${w.id} ${esc(w.title)}</b><br><span class="muted small">${esc(w.author)}${w.age ? ', ' + esc(w.age) : ''}</span>
+          <br>${stageHtml(w, R)}</td>
+        <td><select data-reach="${w.id}" class="w60">${[1, 2, 3].map((x) => `<option value="${x}" ${w.reached === x ? 'selected' : ''}>${roundShort(x)}</option>`).join('')}</select></td>
+        <td>${s1.votes} <span class="muted small">/ ${s1.views}👁</span></td>
+        <td>${w.reached >= 2 ? `${s2.votes} <span class="muted small">/ ${s2.views}👁</span>` : ''}</td>
+        <td>${w.reached >= 3 ? `<b>${s3.avg ?? '—'}</b> <span class="muted small">(${s3.votes})</span>` : ''}</td>
+        ${jurors.map((j) => `<td>${finalOf(j.id, w.id) ?? ''}</td>`).join('')}</tr>`;
+      }).join('')}
+      </tbody></table></div></div>`).join('') || '<div class="card muted">Нет принятых работ.</div>'}`;
+  el.onchange = async (e) => {
+    const sel = e.target.closest('[data-reach]'); if (!sel) return;
+    try { await api.adminSetReached(pass, [Number(sel.dataset.reach)], Number(sel.value)); toast('Сохранено'); reload(); }
+    catch (er) { showErr(er); }
+  };
   $('#csv').onclick = () => {
-    const out = [['Номинация', 'Место', '№ работы', 'Название', 'Автор', 'Возраст', 'Контакт', 'Средний балл', 'Оценок',
-      ...jurors.map((j) => j.name), 'Комментарии']];
-    rk.forEach(({ nomination, rows }) => rows.forEach((r) => {
-      const ss = jurors.map((j) => scoreOf(j.id, r.work.id, nomination.id));
-      out.push([nomination.title, r.place ?? '', r.work.id, r.work.title, r.work.author, r.work.age, r.work.contact,
-        r.avg == null ? '' : String(r.avg).replace('.', ','), r.count, ...ss.map((s) => s?.score ?? ''),
-        ss.map((s, i) => s?.comment ? `${jurors[i].name}: ${s.comment}` : '').filter(Boolean).join(' | ')]);
+    const out = [['Номинация · группа', 'Место', '№ работы', 'Название', 'Автор', 'Возраст', 'Группа', 'Контакт', 'Дошла до тура',
+      'Голосов «1» в 1 туре', 'Голосов «1» во 2 туре', 'Средний балл финала', 'Оценок в финале', ...jurors.map((j) => 'Финал: ' + j.name)]];
+    cats.forEach((c) => sorted(c).forEach(({ w, place }) => {
+      const s3 = statOf(sm, w, 3);
+      out.push([c.title, place ?? '', w.id, w.title, w.author, w.age, w.age_group, w.contact, w.reached,
+        statOf(sm, w, 1).votes, w.reached >= 2 ? statOf(sm, w, 2).votes : '', s3.avg == null ? '' : String(s3.avg).replace('.', ','),
+        w.reached >= 3 ? s3.votes : '', ...jurors.map((j) => finalOf(j.id, w.id) ?? '')]);
     }));
     downloadCsv(`itogi-${new Date().toISOString().slice(0, 10)}.csv`, out);
   };
@@ -762,30 +1052,35 @@ function adminSettings({ pass, st, el, reload }) {
   const s = st.settings;
   const sw = (k, label, hint) => `<label class="switch"><input type="checkbox" name="${k}" ${s[k] ? 'checked' : ''}>
     <span><b>${label}</b><br><small class="muted">${hint}</small></span></label>`;
+  const liveUrl = baseUrl() + '#/live';
+  const embed = `<iframe src="${baseUrl()}#/live/embed" width="100%" height="900" style="border:0" loading="lazy"></iframe>`;
   el.innerHTML = `<form class="card" id="sf"><h2>Настройки конкурса</h2>
     <label>Название конкурса<input name="title" value="${esc(s.title)}" required></label>
     <label>Текст на главной странице (условия, сроки)<textarea name="intro" rows="5">${esc(s.intro)}</textarea></label>
     <div class="switches">
       ${sw('submissions_open', 'Приём работ открыт', 'Участники могут отправлять работы через сайт')}
-      ${sw('voting_open', 'Голосование жюри открыто', 'Жюри может ставить и менять оценки')}
+      ${sw('live_public', 'Показывать ход голосования всем', 'Страница с голосами и выбывшими работами, обновляется сама')}
       ${sw('blind_judging', 'Скрыть имена авторов от жюри', 'Жюри видит только работу, возраст и описание')}
       ${sw('gallery_open', 'Показывать принятые работы всем', 'Галерея на главной странице')}
-      ${sw('results_public', 'Опубликовать итоги', 'На главной появятся победители каждой номинации')}
+      ${sw('results_public', 'Опубликовать итоги', 'На главной появятся призёры каждой категории')}
     </div>
-    <label>Шкала оценок: от 1 до <input type="number" name="max_score" min="3" max="100" class="w60" value="${s.max_score}"></label>
     <button class="btn big">Сохранить</button></form>
-    <form class="card" id="pf"><h2>Пароль администратора</h2>
-      <label>Новый пароль<input type="password" name="np" minlength="6" required></label>
-      <button class="btn">Сменить пароль</button></form>
     <div class="card"><h2>Ссылки</h2>
       <p>Страница для участников: <a href="${esc(baseUrl())}#/submit">${esc(baseUrl())}#/submit</a>
       <button class="btn ghost small" id="cpSubmit">Копировать</button></p>
-      ${isDemo ? '<p><button class="btn ghost danger" id="resetDemo">Сбросить демо-данные</button></p>' : ''}</div>`;
+      <p>Ход голосования (для всех): <a href="${esc(liveUrl)}">${esc(liveUrl)}</a>
+      <button class="btn ghost small" id="cpLive">Копировать</button>
+      ${s.live_public ? '' : '<br><small class="warn-text">Сейчас закрыта — включите «Показывать ход голосования всем».</small>'}</p>
+      <label>Виджет для вставки на другой сайт<textarea readonly rows="2" onclick="this.select()">${esc(embed)}</textarea></label>
+      ${isDemo ? '<p><button class="btn ghost danger" id="resetDemo">Сбросить демо-данные</button></p>' : ''}</div>
+    <form class="card" id="pf"><h2>Пароль администратора</h2>
+      <label>Новый пароль<input type="password" name="np" minlength="6" required autocomplete="new-password"></label>
+      <button class="btn">Сменить пароль</button></form>`;
   $('#sf').onsubmit = async (e) => {
     e.preventDefault();
     const f = e.target;
-    const data = { title: f.title.value.trim(), intro: f.intro.value, max_score: Number(f.max_score.value) || 10 };
-    ['submissions_open', 'voting_open', 'blind_judging', 'gallery_open', 'results_public'].forEach((k) => (data[k] = f[k].checked));
+    const data = { title: f.title.value.trim(), intro: f.intro.value };
+    ['submissions_open', 'live_public', 'blind_judging', 'gallery_open', 'results_public'].forEach((k) => (data[k] = f[k].checked));
     try { await api.adminSaveSettings(pass, data); publicCache = null; toast('Настройки сохранены'); reload(); } catch (er) { showErr(er); }
   };
   $('#pf').onsubmit = async (e) => {
@@ -795,7 +1090,8 @@ function adminSettings({ pass, st, el, reload }) {
     catch (er) { showErr(er); }
   };
   $('#cpSubmit').onclick = () => copy(baseUrl() + '#/submit');
-  if ($('#resetDemo')) $('#resetDemo').onclick = () => { if (confirm('Сбросить все демо-данные?')) { api.resetDemo();  location.hash = '#/'; location.reload(); } };
+  $('#cpLive').onclick = () => copy(liveUrl);
+  if ($('#resetDemo')) $('#resetDemo').onclick = () => { if (confirm('Сбросить все демо-данные?')) { api.resetDemo(); location.hash = '#/'; location.reload(); } };
 }
 
 route();

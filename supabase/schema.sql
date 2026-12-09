@@ -1,10 +1,13 @@
 -- =====================================================================
---  Конкурс работ: схема базы данных для Supabase
---  Выполните ВЕСЬ этот файл один раз: Supabase → SQL Editor → New query
+--  Конкурс работ: схема базы данных для Supabase (версия 2: туры)
+--  Выполните ВЕСЬ этот файл: Supabase → SQL Editor → New query
 --  → вставить → Run.
 --
---  ВАЖНО: перед запуском замените пароль администратора в строке
+--  Первый запуск: замените пароль администратора в строке
 --  с надписью  СМЕНИТЕ_ПАРОЛЬ  (её потом можно поменять в приложении).
+--
+--  Повторный запуск (обновление сайта) безопасен: работы, жюри и пароль
+--  сохраняются, пароль в этом файле менять НЕ нужно.
 -- =====================================================================
 
 create extension if not exists pgcrypto with schema extensions;
@@ -16,12 +19,23 @@ create table if not exists settings (
   title            text    not null default 'Фотоконкурс',
   intro            text    not null default '',
   submissions_open boolean not null default true,   -- приём работ открыт
-  voting_open      boolean not null default false,  -- жюри может ставить оценки
+  voting_open      boolean not null default false,  -- текущий тур открыт для жюри
   gallery_open     boolean not null default false,  -- принятые работы видны всем
   results_public   boolean not null default false,  -- итоги видны всем
   blind_judging    boolean not null default true,   -- жюри не видит имя автора
   max_score        int     not null default 10 check (max_score between 3 and 100)
 );
+-- поля версии 2 (добавятся и в уже созданную базу)
+alter table settings add column if not exists round       int     not null default 0;     -- 0 не начат, 1–3 тур, 4 завершён
+alter table settings add column if not exists round_date  date;                           -- дата текущего тура (необязательно)
+alter table settings add column if not exists time_limit  boolean not null default true;  -- голосовать только в часы ниже
+alter table settings add column if not exists vote_from   int     not null default 8;     -- с (час, МСК)
+alter table settings add column if not exists vote_to     int     not null default 20;    -- до (час, МСК)
+alter table settings add column if not exists pass1       int     not null default 1;     -- голосов «1» для выхода во 2 тур (0 = большинство жюри)
+alter table settings add column if not exists pass2       int     not null default 0;     -- голосов «1» для выхода в финал (0 = большинство жюри)
+alter table settings add column if not exists live_public boolean not null default false; -- открыта страница «Ход голосования»
+alter table settings add column if not exists age_groups  text    not null
+  default E'Дошкольники\nШкольники\nВзрослые\nСемейная работа';
 insert into settings default values on conflict do nothing;
 
 create table if not exists admin_secret (
@@ -38,6 +52,10 @@ create table if not exists nominations (
   description text not null default '',
   sort        int  not null default 0
 );
+-- номинации по умолчанию (только если их ещё нет)
+insert into nominations (title, sort)
+select t, s from (values ('Город и село', 1), ('Храмы', 2)) v(t, s)
+where not exists (select 1 from nominations);
 
 create table if not exists works (
   id          bigserial primary key,
@@ -51,6 +69,8 @@ create table if not exists works (
               check (status in ('pending', 'approved', 'rejected')),
   created_at  timestamptz not null default now()
 );
+alter table works add column if not exists age_group text not null default '';
+alter table works add column if not exists reached   int  not null default 1;  -- до какого тура дошла работа
 
 -- контакты держим отдельно: их видит только администратор
 create table if not exists work_contacts (
@@ -71,15 +91,20 @@ create table if not exists jurors (
   created_at timestamptz not null default now()
 );
 
-create table if not exists scores (
-  juror_id      bigint references jurors      on delete cascade,
-  work_id       bigint references works       on delete cascade,
-  nomination_id bigint references nominations on delete cascade,
-  score         int  not null,
-  comment       text not null default '',
-  updated_at    timestamptz not null default now(),
-  primary key (juror_id, work_id, nomination_id)
+-- Голоса жюри. Строка есть = член жюри открыл работу в этом туре («лайк»).
+-- value: 1 и 2 тур — 1 («проходит дальше») или пусто; финал — балл.
+create table if not exists votes (
+  juror_id   bigint references jurors on delete cascade,
+  work_id    bigint references works  on delete cascade,
+  round      int  not null check (round between 1 and 3),
+  value      int,
+  updated_at timestamptz not null default now(),
+  primary key (juror_id, work_id, round)
 );
+
+-- оценки версии 1 больше не используются
+drop function if exists jury_score(text, bigint, bigint, int, text);
+drop table if exists scores;
 
 -- Прямой доступ к таблицам закрыт. Всё идёт через функции ниже.
 alter table settings         enable row level security;
@@ -89,7 +114,7 @@ alter table works            enable row level security;
 alter table work_contacts    enable row level security;
 alter table work_nominations enable row level security;
 alter table jurors           enable row level security;
-alter table scores           enable row level security;
+alter table votes            enable row level security;
 
 -- ---------- Хранилище фотографий ----------
 
@@ -101,6 +126,11 @@ drop policy if exists "photos upload" on storage.objects;
 create policy "photos upload" on storage.objects
   for insert to anon, authenticated
   with check (bucket_id = 'photos');
+
+-- ---------- Старые версии функций (сменились параметры) ----------
+
+drop function if exists submit_work(text, text, text, text, text, text, text, bigint[]);
+drop function if exists admin_save_work(text, bigint, text, text, text, text, text, text, text, text, bigint[]);
 
 -- ---------- Вспомогательные (внутренние) функции ----------
 
@@ -124,12 +154,42 @@ begin
   return j;
 end $$;
 
-create or replace function _works_json(p_all boolean, p_contacts boolean, p_hide_author boolean)
+-- Почему сейчас нельзя голосовать (null = можно).
+create or replace function _vote_block(s settings) returns text
+language plpgsql stable security definer set search_path = public as $$
+declare t timestamp := now() at time zone 'Europe/Moscow';
+begin
+  if s.round < 1 then return 'Голосование ещё не началось'; end if;
+  if s.round > 3 then return 'Голосование завершено'; end if;
+  if not s.voting_open then return 'Голосование ' || s.round || ' тура сейчас закрыто'; end if;
+  if s.time_limit then
+    if s.round_date is not null and t::date <> s.round_date then
+      return s.round || ' тур проходит ' || to_char(s.round_date, 'DD.MM.YYYY')
+             || ' с ' || s.vote_from || ':00 до ' || s.vote_to || ':00 по Москве';
+    end if;
+    if extract(hour from t) < s.vote_from or extract(hour from t) >= s.vote_to then
+      return 'Голосование идёт с ' || s.vote_from || ':00 до ' || s.vote_to || ':00 по Москве';
+    end if;
+  end if;
+  return null;
+end $$;
+
+-- Сколько голосов «1» нужно, чтобы пройти дальше из тура p_round.
+create or replace function _threshold(s settings, p_round int) returns int
+language sql stable security definer set search_path = public as $$
+  select case when (case when p_round = 1 then s.pass1 else s.pass2 end) > 0
+              then (case when p_round = 1 then s.pass1 else s.pass2 end)
+              else (select count(*)::int / 2 + 1 from jurors) end;
+$$;
+
+create or replace function _works_json(p_all boolean, p_contacts boolean, p_hide_author boolean, p_min_reached int)
 returns json language sql stable security definer set search_path = public as $$
   select coalesce(json_agg(json_build_object(
     'id', w.id,
     'author', case when p_hide_author then null else w.author end,
     'age', w.age,
+    'age_group', w.age_group,
+    'reached', w.reached,
     'contact', case when p_contacts then c.contact end,
     'title', w.title,
     'description', w.description,
@@ -141,7 +201,18 @@ returns json language sql stable security definer set search_path = public as $$
                              from work_nominations wn where wn.work_id = w.id), '[]'::json)
   ) order by w.id), '[]'::json)
   from works w left join work_contacts c on c.work_id = w.id
-  where p_all or w.status = 'approved';
+  where (p_all or w.status = 'approved') and w.reached >= p_min_reached;
+$$;
+
+-- Сводка голосов: [{work_id, round, votes, avg, views}]
+create or replace function _stats_json() returns json
+language sql stable security definer set search_path = public as $$
+  select coalesce(json_agg(x), '[]'::json) from (
+    select v.work_id, v.round, count(v.value)::int as votes,
+           round(avg(v.value)::numeric, 2) as avg, count(*)::int as views
+    from votes v join works w on w.id = v.work_id
+    where w.status = 'approved'
+    group by v.work_id, v.round) x;
 $$;
 
 create or replace function _nominations_json() returns json
@@ -156,11 +227,15 @@ language sql security definer set search_path = public as $$
   select p_work, n.id from nominations n where n.id = any(coalesce(p_noms, '{}'));
 $$;
 
-revoke execute on function _check_admin(text)                    from public, anon, authenticated;
-revoke execute on function _juror(text)                          from public, anon, authenticated;
-revoke execute on function _works_json(boolean, boolean, boolean) from public, anon, authenticated;
-revoke execute on function _nominations_json()                   from public, anon, authenticated;
-revoke execute on function _set_nominations(bigint, bigint[])    from public, anon, authenticated;
+drop function if exists _works_json(boolean, boolean, boolean);
+revoke execute on function _check_admin(text)                          from public, anon, authenticated;
+revoke execute on function _juror(text)                                from public, anon, authenticated;
+revoke execute on function _vote_block(settings)                       from public, anon, authenticated;
+revoke execute on function _threshold(settings, int)                   from public, anon, authenticated;
+revoke execute on function _works_json(boolean, boolean, boolean, int) from public, anon, authenticated;
+revoke execute on function _stats_json()                               from public, anon, authenticated;
+revoke execute on function _nominations_json()                         from public, anon, authenticated;
+revoke execute on function _set_nominations(bigint, bigint[])          from public, anon, authenticated;
 
 -- ---------- Публичная часть ----------
 
@@ -171,34 +246,33 @@ begin
   select * into s from settings where id = 1;
   return json_build_object(
     'settings', row_to_json(s),
+    'vote_block', _vote_block(s),
+    'jurors_count', (select count(*) from jurors),
     'nominations', _nominations_json(),
-    'works', case when s.gallery_open or s.results_public then _works_json(false, false, false) else '[]'::json end,
-    'results', case when s.results_public then (
-      select coalesce(json_agg(r), '[]'::json) from (
-        select sc.nomination_id, sc.work_id,
-               round(avg(sc.score)::numeric, 2) as avg, count(*) as count, sum(sc.score) as sum
-        from scores sc join works w on w.id = sc.work_id
-        where w.status = 'approved'
-        group by sc.nomination_id, sc.work_id) r)
-      else null end
+    'works', case when s.gallery_open or s.results_public or s.live_public
+                  then _works_json(false, false, false, 1) else '[]'::json end,
+    'stats', case when s.results_public or s.live_public then _stats_json() else null end
   );
 end $$;
 
 create or replace function submit_work(
   p_author text, p_age text, p_contact text, p_title text, p_description text,
-  p_photo1 text, p_photo2 text, p_nominations bigint[]
+  p_photo1 text, p_photo2 text, p_nominations bigint[], p_group text
 ) returns bigint
 language plpgsql security definer set search_path = public as $$
-declare new_id bigint;
+declare new_id bigint; s settings;
 begin
-  if not (select submissions_open from settings where id = 1) then
-    raise exception 'Приём работ закрыт';
-  end if;
+  select * into s from settings where id = 1;
+  if not s.submissions_open then raise exception 'Приём работ закрыт'; end if;
   if coalesce(trim(p_author), '') = '' then raise exception 'Укажите автора'; end if;
   if coalesce(p_photo1, '') = '' then raise exception 'Нужна хотя бы одна фотография'; end if;
-  insert into works (author, age, title, description, photo1, photo2)
-  values (left(trim(p_author), 200), left(coalesce(p_age, ''), 50), left(coalesce(p_title, ''), 300),
-          left(coalesce(p_description, ''), 5000), p_photo1, nullif(p_photo2, ''))
+  if trim(s.age_groups) <> '' and not exists (
+       select 1 from unnest(string_to_array(s.age_groups, E'\n')) g where trim(g) = trim(coalesce(p_group, ''))) then
+    raise exception 'Выберите возрастную группу';
+  end if;
+  insert into works (author, age, age_group, title, description, photo1, photo2)
+  values (left(trim(p_author), 200), left(coalesce(p_age, ''), 50), left(trim(coalesce(p_group, '')), 100),
+          left(coalesce(p_title, ''), 300), left(coalesce(p_description, ''), 5000), p_photo1, nullif(p_photo2, ''))
   returning id into new_id;
   insert into work_contacts (work_id, contact) values (new_id, left(coalesce(p_contact, ''), 500));
   perform _set_nominations(new_id, p_nominations);
@@ -216,52 +290,68 @@ begin
   return json_build_object(
     'juror', json_build_object('id', j.id, 'name', j.name),
     'settings', row_to_json(s),
+    'vote_block', _vote_block(s),
     'nominations', _nominations_json(),
-    'works', _works_json(false, false, s.blind_judging),
-    'scores', (select coalesce(json_agg(json_build_object(
-                 'work_id', work_id, 'nomination_id', nomination_id, 'score', score, 'comment', comment)), '[]'::json)
-               from scores where juror_id = j.id)
+    'works', _works_json(false, false, s.blind_judging, least(greatest(s.round, 1), 3)),
+    'votes', (select coalesce(json_agg(json_build_object(
+                 'work_id', work_id, 'round', round, 'value', value)), '[]'::json)
+              from votes where juror_id = j.id)
   );
 end $$;
 
-create or replace function jury_score(
-  p_token text, p_work bigint, p_nomination bigint, p_score int, p_comment text
-) returns void
+-- Отметить, что член жюри открыл работу (аналог «лайка» под постом).
+create or replace function jury_view(p_token text, p_work bigint) returns void
 language plpgsql security definer set search_path = public as $$
 declare j jurors; s settings;
 begin
   j := _juror(p_token);
   select * into s from settings where id = 1;
-  if not s.voting_open then raise exception 'Голосование сейчас закрыто'; end if;
-  if not exists (select 1 from work_nominations wn join works w on w.id = wn.work_id
-                 where wn.work_id = p_work and wn.nomination_id = p_nomination and w.status = 'approved') then
-    raise exception 'Работа не участвует в этой номинации';
+  if _vote_block(s) is not null then return; end if;
+  if not exists (select 1 from works where id = p_work and status = 'approved' and reached >= s.round) then return; end if;
+  insert into votes (juror_id, work_id, round) values (j.id, p_work, s.round)
+  on conflict do nothing;
+end $$;
+
+-- Голос в текущем туре. p_value: 1/2 тур — 1 или null; финал — балл или null.
+create or replace function jury_vote(p_token text, p_work bigint, p_value int) returns void
+language plpgsql security definer set search_path = public as $$
+declare j jurors; s settings; b text;
+begin
+  j := _juror(p_token);
+  select * into s from settings where id = 1;
+  b := _vote_block(s);
+  if b is not null then raise exception '%', b; end if;
+  if not exists (select 1 from works where id = p_work and status = 'approved' and reached >= s.round) then
+    raise exception 'Работа не участвует в % туре', s.round;
   end if;
-  if p_score is null then
-    delete from scores where juror_id = j.id and work_id = p_work and nomination_id = p_nomination;
-    return;
+  if p_value is not null then
+    if s.round < 3 and p_value <> 1 then raise exception 'В этом туре можно поставить только «1»'; end if;
+    if s.round = 3 and (p_value < 1 or p_value > s.max_score) then
+      raise exception 'Оценка должна быть от 1 до %', s.max_score;
+    end if;
   end if;
-  if p_score < 1 or p_score > s.max_score then
-    raise exception 'Оценка должна быть от 1 до %', s.max_score;
-  end if;
-  insert into scores (juror_id, work_id, nomination_id, score, comment, updated_at)
-  values (j.id, p_work, p_nomination, p_score, left(coalesce(p_comment, ''), 2000), now())
-  on conflict (juror_id, work_id, nomination_id)
-  do update set score = excluded.score, comment = excluded.comment, updated_at = now();
+  insert into votes (juror_id, work_id, round, value, updated_at)
+  values (j.id, p_work, s.round, p_value, now())
+  on conflict (juror_id, work_id, round) do update set value = excluded.value, updated_at = now();
 end $$;
 
 -- ---------- Администратор ----------
 
 create or replace function admin_state(p_pass text) returns json
 language plpgsql security definer set search_path = public as $$
+declare s settings;
 begin
   perform _check_admin(p_pass);
+  select * into s from settings where id = 1;
   return json_build_object(
-    'settings', (select row_to_json(s) from settings s where id = 1),
+    'settings', row_to_json(s),
+    'vote_block', _vote_block(s),
+    'thresholds', json_build_object('1', _threshold(s, 1), '2', _threshold(s, 2)),
     'nominations', _nominations_json(),
-    'works', _works_json(true, true, false),
+    'works', _works_json(true, true, false, 0),
     'jurors', (select coalesce(json_agg(j order by j.id), '[]'::json) from jurors j),
-    'scores', (select coalesce(json_agg(sc), '[]'::json) from scores sc)
+    'votes', (select coalesce(json_agg(json_build_object(
+                'juror_id', juror_id, 'work_id', work_id, 'round', round, 'value', value)), '[]'::json) from votes)
   );
 end $$;
 
@@ -276,9 +366,65 @@ begin
     voting_open      = coalesce((p->>'voting_open')::boolean, voting_open),
     gallery_open     = coalesce((p->>'gallery_open')::boolean, gallery_open),
     results_public   = coalesce((p->>'results_public')::boolean, results_public),
+    live_public      = coalesce((p->>'live_public')::boolean, live_public),
     blind_judging    = coalesce((p->>'blind_judging')::boolean, blind_judging),
-    max_score        = coalesce((p->>'max_score')::int, max_score)
+    max_score        = coalesce((p->>'max_score')::int, max_score),
+    time_limit       = coalesce((p->>'time_limit')::boolean, time_limit),
+    vote_from        = least(greatest(coalesce((p->>'vote_from')::int, vote_from), 0), 23),
+    vote_to          = least(greatest(coalesce((p->>'vote_to')::int, vote_to), 1), 24),
+    pass1            = greatest(coalesce((p->>'pass1')::int, pass1), 0),
+    pass2            = greatest(coalesce((p->>'pass2')::int, pass2), 0),
+    round_date       = case when p ? 'round_date' then nullif(p->>'round_date', '')::date else round_date end,
+    age_groups       = case when p ? 'age_groups' then
+                         coalesce((select string_agg(trim(g), E'\n' order by o)
+                                   from unnest(string_to_array(replace(p->>'age_groups', E'\r', ''), E'\n'))
+                                        with ordinality as u(g, o) where trim(g) <> ''), '')
+                       else age_groups end
   where id = 1;
+end $$;
+
+-- Управление турами: start (начать/открыть), pause, close (подвести итог тура), back (вернуться на тур назад).
+create or replace function admin_round(p_pass text, p_action text) returns json
+language plpgsql security definer set search_path = public as $$
+declare s settings; r int; t int; moved int := 0;
+begin
+  perform _check_admin(p_pass);
+  select * into s from settings where id = 1 for update;
+  r := s.round;
+  if p_action = 'start' then
+    if r > 3 then raise exception 'Конкурс уже завершён'; end if;
+    update settings set round = greatest(r, 1), voting_open = true where id = 1;
+  elsif p_action = 'pause' then
+    update settings set voting_open = false where id = 1;
+  elsif p_action = 'close' then
+    if r < 1 or r > 3 then raise exception 'Сейчас нет идущего тура'; end if;
+    if r < 3 then
+      t := _threshold(s, r);
+      update works w set reached = r + 1
+      where w.status = 'approved' and w.reached = r
+        and (select count(v.value) from votes v where v.work_id = w.id and v.round = r) >= t;
+      get diagnostics moved = row_count;
+    end if;
+    update settings set round = r + 1, voting_open = false, round_date = null where id = 1;
+  elsif p_action = 'back' then
+    if r < 1 then raise exception 'Голосование ещё не начиналось'; end if;
+    if r between 2 and 3 then
+      update works set reached = r - 1 where reached >= r;
+      get diagnostics moved = row_count;
+    end if;
+    update settings set round = r - 1, voting_open = false where id = 1;
+  else
+    raise exception 'Неизвестное действие';
+  end if;
+  return json_build_object('moved', moved, 'threshold', t);
+end $$;
+
+-- Вручную поменять, до какого тура дошли работы.
+create or replace function admin_set_reached(p_pass text, p_ids bigint[], p_reached int) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  perform _check_admin(p_pass);
+  update works set reached = least(greatest(p_reached, 1), 3) where id = any(p_ids);
 end $$;
 
 create or replace function admin_change_password(p_pass text, p_new text) returns void
@@ -316,7 +462,7 @@ end $$;
 
 create or replace function admin_save_work(
   p_pass text, p_id bigint, p_author text, p_age text, p_contact text, p_title text,
-  p_description text, p_photo1 text, p_photo2 text, p_status text, p_nominations bigint[]
+  p_description text, p_photo1 text, p_photo2 text, p_status text, p_nominations bigint[], p_group text
 ) returns bigint
 language plpgsql security definer set search_path = public as $$
 declare rid bigint;
@@ -325,14 +471,14 @@ begin
   if coalesce(trim(p_author), '') = '' then raise exception 'Укажите автора'; end if;
   if coalesce(p_photo1, '') = '' then raise exception 'Нужна хотя бы одна фотография'; end if;
   if p_id is null then
-    insert into works (author, age, title, description, photo1, photo2, status)
-    values (trim(p_author), coalesce(p_age, ''), coalesce(p_title, ''), coalesce(p_description, ''),
-            p_photo1, nullif(p_photo2, ''), coalesce(p_status, 'approved'))
+    insert into works (author, age, age_group, title, description, photo1, photo2, status)
+    values (trim(p_author), coalesce(p_age, ''), trim(coalesce(p_group, '')), coalesce(p_title, ''),
+            coalesce(p_description, ''), p_photo1, nullif(p_photo2, ''), coalesce(p_status, 'approved'))
     returning id into rid;
   else
-    update works set author = trim(p_author), age = coalesce(p_age, ''), title = coalesce(p_title, ''),
-           description = coalesce(p_description, ''), photo1 = p_photo1, photo2 = nullif(p_photo2, ''),
-           status = coalesce(p_status, status)
+    update works set author = trim(p_author), age = coalesce(p_age, ''), age_group = trim(coalesce(p_group, '')),
+           title = coalesce(p_title, ''), description = coalesce(p_description, ''),
+           photo1 = p_photo1, photo2 = nullif(p_photo2, ''), status = coalesce(p_status, status)
     where id = p_id returning id into rid;
     if rid is null then raise exception 'Работа не найдена'; end if;
   end if;
