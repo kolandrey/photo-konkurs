@@ -1,4 +1,4 @@
-import { api, isDemo, aggregate } from './api.js?v=20261209f';
+import { api, isDemo, aggregate } from './api.js?v=20261209g';
 
 // ============================================================ утилиты
 const $ = (s, r = document) => r.querySelector(s);
@@ -193,10 +193,10 @@ const PARTNERS_HTML = `<section class="partners">
     <figure class="partner"><img src="img/pletnevo.webp" alt="Усадьба Плетнёво" loading="lazy">
       <figcaption><b>Усадьба Плетнёво</b><span>фермерское хозяйство</span></figcaption></figure>
     <div class="partners-amp">✦</div>
-    <figure class="partner"><img src="img/troitsa.webp?v=20261209f" alt="Троицкий храм в Троице" loading="lazy">
+    <figure class="partner"><img src="img/troitsa.webp?v=20261209g" alt="Троицкий храм в Троице" loading="lazy">
       <figcaption><b>Троицкий храм</b><span>село Троица</span></figcaption></figure>
     <div class="partners-amp">✦</div>
-    <figure class="partner"><img src="img/dk.webp?v=20261209f" alt="Троицкий Дом культуры" loading="lazy">
+    <figure class="partner"><img src="img/dk.webp?v=20261209g" alt="Троицкий Дом культуры" loading="lazy">
       <figcaption><b>Троицкий Дом культуры</b><span>село Троица</span></figcaption></figure>
   </div></section>`;
 async function pageHome() {
@@ -274,9 +274,18 @@ async function pageLive(embed) {
   }
   const main = shell(s0.title, `<div class="card live-head"><div><h1>Ход голосования</h1><p id="lstatus"></p>
       <p class="muted small" id="lrule"></p></div><div class="muted small" id="lupd"></div></div>
-    <div class="chips" id="lcats"></div><p class="muted" id="lsum"></p><div class="grid" id="lgrid"></div>`,
+    <div class="card find-box"><label>🔍 Найдите свою работу<input id="lq" type="search" placeholder="Имя и фамилия автора или номер работы" autocomplete="off"></label>
+      <p class="muted small" id="lfound"></p></div>
+    <div class="chips" id="lcats"></div><p class="muted" id="lsum"></p><div class="grid" id="lgrid"></div>
+    <p class="muted small">Здесь только работы, принятые к участию. Если вашей работы нет — она ещё на проверке или не прошла отбор; напишите организаторам.</p>`,
   { live: true, bare: embed });
   let cat = ss.get('live-cat');
+  let q = '';
+  // поиск: все слова запроса должны встретиться в авторе / названии / номере
+  const qWords = () => q.toLowerCase().replace(/ё/g, 'е').split(/[\s,.№#]+/).filter(Boolean);
+  const hit = (w, ws) => { const t = `${w.author} ${w.title || ''} ${w.id}`.toLowerCase().replace(/ё/g, 'е');
+    return ws.every((x) => (/^\d+$/.test(x) ? String(w.id) === x : t.includes(x))); };
+  const stageLive = (w, R) => (R <= 0 && !w.dq ? '<span class="stage">Допущена к 1 туру</span>' : stageHtml(w, R));
 
   function draw() {
     const s = st.settings, R = s.round;
@@ -294,9 +303,12 @@ async function pageLive(embed) {
       const inCnt = R >= 1 ? c.works.filter((w) => stage(w, R)?.in).length : c.works.length;
       return `<button class="chip ${c.key === cat ? 'on' : ''}" data-k="${esc(c.key)}">${esc(c.title)} <small>${inCnt}/${c.works.length}</small></button>`;
     }).join('') || '<p class="muted">Работ пока нет.</p>';
-    const c = cats.find((x) => x.key === cat);
+    const ws = qWords();
+    const c = ws.length ? { works: cats.flatMap((x) => x.works).filter((w, i, a) => a.indexOf(w) === i && hit(w, ws)) } : cats.find((x) => x.key === cat);
+    $('#lcats', main).style.display = ws.length ? 'none' : '';
+    $('#lfound', main).textContent = ws.length ? (c.works.length ? `Найдено работ: ${c.works.length}` : 'Ничего не найдено. Проверьте написание имени и фамилии.') : '';
     if (!c) { $('#lgrid', main).innerHTML = ''; $('#lsum', main).textContent = ''; return; }
-    const places = new Map(finalPlaces(c.works, sm).map((r) => [r.w.id, r.place]));
+    const places = new Map(cats.flatMap((x) => finalPlaces(x.works, sm)).map((r) => [r.w.id, r.place]));
     const cr = Math.min(Math.max(R, 1), 3);
     const key = (w) => {
       const g = stage(w, R);
@@ -305,7 +317,7 @@ async function pageLive(embed) {
     };
     const list = [...c.works].sort((a, b) => { const x = key(a), y = key(b); for (let i = 0; i < x.length; i++) if (x[i] !== y[i]) return x[i] - y[i]; return 0; });
     const inCnt = list.filter((w) => stage(w, R)?.in).length;
-    $('#lsum', main).textContent = R >= 1 ? `Работ в категории: ${list.length}. ${R >= 4 ? 'Финалистов' : 'Продолжают борьбу'}: ${inCnt}. Выбыли: ${list.length - inCnt}.`
+    $('#lsum', main).textContent = ws.length ? '' : R <= 0 ? `Допущено к 1 туру в этой категории: ${list.length}.` : R >= 1 ? `Работ в категории: ${list.length}. ${R >= 4 ? 'Финалистов' : 'Продолжают борьбу'}: ${inCnt}. Выбыли: ${list.length - inCnt}.`
       : `Работ в категории: ${list.length}.`;
     $('#lgrid', main).innerHTML = list.map((w) => {
       const g = stage(w, R);
@@ -319,10 +331,11 @@ async function pageLive(embed) {
         ${p && p <= 3 && R >= 3 ? `<span class="place">${medal(p)} ${p}</span>` : ''}
         <img loading="lazy" src="${esc(w.photo1)}" alt="">
         <div class="tile-cap"><b>№${w.id} ${esc(w.title || '')}</b><span>${esc(w.author)}</span>
-        ${R >= 1 ? `<div class="rounds">${rounds.join('')}</div><div>${stageHtml(w, R)}</div>` : ''}</div></div>`;
+        ${R >= 1 ? `<div class="rounds">${rounds.join('')}</div>` : ''}<div>${stageLive(w, R)}</div></div></div>`;
     }).join('');
   }
   draw();
+  $('#lq', main).oninput = (e) => { q = e.target.value; draw(); };
   $('#lcats', main).onclick = (e) => { const b = e.target.closest('.chip'); if (b) { cat = b.dataset.k; ss.set('live-cat', cat); draw(); } };
   main.addEventListener('click', (e) => {
     const t = e.target.closest('[data-work]');
@@ -1207,7 +1220,7 @@ function adminSettings({ pass, st, el, reload }) {
     <div class="switches">
       ${sw('submissions_open', 'Приём работ открыт', 'Участники могут отправлять работы через сайт')}
       ${sw('jury_see_others', 'Жюри видит голоса друг друга', 'В кабинете жюри под каждой работой видно, кто из жюри её открыл и поставил «1» (или балл в финале)')}
-      ${sw('live_public', 'Показывать ход голосования всем', 'Страница с голосами и выбывшими работами, обновляется сама')}
+      ${sw('live_public', 'Показывать ход голосования всем', 'Страница-«зеркало»: принятые работы, голоса и выбывшие; участник может найти свою работу по имени и фамилии. Обновляется сама')}
       ${sw('blind_judging', 'Скрыть имена авторов от жюри', 'Жюри видит только работу, возраст и описание')}
       ${sw('gallery_open', 'Показывать принятые работы всем', 'Галерея на главной странице')}
       ${sw('results_public', 'Опубликовать итоги', 'На главной появятся призёры каждой категории')}
