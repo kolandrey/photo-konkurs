@@ -21,7 +21,9 @@ ROOT = Path(__file__).resolve().parent.parent
 OUT_DIR = ROOT / 'video'
 W, H, FPS = 1080, 1920, 30
 DUR = 56.0
-SITE = 'kolandrey.github.io/photo-konkurs'
+# Адрес сайта в ролике не показываем (домен ещё может поменяться).
+SITE = 'сайт фотоконкурса'
+CTA = 'Подайте работу на сайте конкурса'
 
 FONTS = Path('C:/Windows/Fonts')
 SERIF_B = str(FONTS / 'georgiab.ttf')
@@ -493,7 +495,7 @@ def scene_cta(c, t, a):
     label(c, 'фотографии!', W / 2, 1170, 92, a * prog(t, t0 + 0.5, 0.7), SERIF_B, BROWN)
     p = prog(t, t0 + 1.0, 0.8)
     put(c, rrect((960, 120), 60, BROWN + (255,), shadow=True), W / 2, 1340, a * p, 0.9 + 0.1 * p)
-    put(c, text_img(SITE, SANS_B, 46, (255, 255, 255)), W / 2, 1340, a * p, 0.9 + 0.1 * p)
+    put(c, text_img(CTA, SANS_B, 44, (255, 255, 255)), W / 2, 1340, a * p, 0.9 + 0.1 * p)
     lp = prog(t, t0 + 1.6, 0.8)
     label(c, 'При поддержке', W / 2, 1530, 36, a * lp, SANS, SOFT)
     put(c, LOGO_P, W / 2 - 150, 1700, a * lp, 0.5)
