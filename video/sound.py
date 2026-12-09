@@ -105,8 +105,8 @@ def main():
     for name in ('partners', 'noms', 'how', 'rounds', 'cta'):
         add(whoosh, S[name][0] - 0.35, 0.28)               # переходы между сценами
     t0 = S['partners'][0]
-    for i in range(2):                                     # логотипы
-        add(pop(380, 820), t0 + 1.0 + i * 1.3, 0.8, -0.3 + 0.6 * i)
+    for i in range(3):                                     # логотипы
+        add(pop(380, 820), t0 + 1.0 + i * 1.2, 0.8, -0.3 + 0.3 * i)
     add(shimmer, t0 + 1.2, 0.18)
     t0 = S['noms'][0]
     for i in range(2):                                     # номинации

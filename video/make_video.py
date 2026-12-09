@@ -41,8 +41,8 @@ RED = (197, 48, 48)
 
 # Сцены: (начало, конец)
 # (сцены подогнаны под длину озвучки video/voice/*.mp3)
-S = {'title': (0, 6.3), 'partners': (6, 13.9), 'noms': (13.6, 24.0), 'how': (23.5, 42.6),
-     'rounds': (42.3, 54.3), 'cta': (54, DUR)}
+S = {'title': (0, 6.3), 'partners': (6, 15.3), 'noms': (15.0, 25.5), 'how': (25.2, 44.0),
+     'rounds': (43.8, 55.2), 'cta': (54.9, DUR)}
 FADE = 0.6
 
 
@@ -426,7 +426,7 @@ def put_finger(im, tx, ty, a, press=0.0):
 
 
 # ---------------------------------------------------------------- сцены
-LOGO_P = LOGO_T = None
+LOGO_P = LOGO_T = LOGO_D = None
 
 
 def scene_title(c, t, a):
@@ -439,23 +439,24 @@ def scene_title(c, t, a):
 
 def scene_partners(c, t, a):
     t0 = S['partners'][0]
-    label(c, 'Проект создан', W / 2, 330, 74, a * prog(t, t0 + 0.2, 0.7), SERIF_B, INK)
-    label(c, 'при поддержке', W / 2, 425, 74, a * prog(t, t0 + 0.4, 0.7), SERIF_B, INK)
+    label(c, 'Проект создан', W / 2, 270, 74, a * prog(t, t0 + 0.2, 0.7), SERIF_B, INK)
+    label(c, 'при поддержке', W / 2, 365, 74, a * prog(t, t0 + 0.4, 0.7), SERIF_B, INK)
     line = Image.new('RGBA', (600, 6), (0, 0, 0, 0))
     lp = prog(t, t0 + 0.6, 1.0)
     ImageDraw.Draw(line).rectangle((300 - 300 * lp, 0, 300 + 300 * lp, 5), fill=GOLD + (255,))
-    put(c, line, W / 2, 500, a)
+    put(c, line, W / 2, 440, a)
     for i, (logo, name, sub) in enumerate([(LOGO_P, 'Усадьба Плетнёво', 'фермерское хозяйство'),
-                                           (LOGO_T, 'Троицкий храм', 'в селе Троица')]):
-        st = t0 + 1.0 + i * 1.3
+                                           (LOGO_T, 'Троицкий храм', 'в селе Троица'),
+                                           (LOGO_D, 'Троицкий Дом культуры', 'в селе Троица')]):
+        st = t0 + 1.0 + i * 1.2
         p = prog(t, st, 1.0)
-        cy = 820 + i * 640
-        card = rrect((900, 560), 40, (255, 255, 255, 235), shadow=True)
-        put(c, card, W / 2, cy + 20, a * p)
-        bob = 6 * math.sin((t - st) * 1.6) if p > 0.99 else 0
-        put(c, logo, W / 2 - 200, cy + bob, a * p, 0.6 + 0.4 * p)
-        label(c, name, W / 2 + 170, cy - 55, 52, a * prog(t, st + 0.3, 0.7), SERIF_B, INK, width=420)
-        label(c, sub, W / 2 + 170, cy + 95, 38, a * prog(t, st + 0.5, 0.7), SANS, SOFT, width=330)
+        cy = 700 + i * 470
+        card = rrect((900, 420), 40, (255, 255, 255, 235), shadow=True)
+        put(c, card, W / 2, cy + 10, a * p)
+        bob = 5 * math.sin((t - st) * 1.6) if p > 0.99 else 0
+        put(c, logo, W / 2 - 220, cy + bob, a * p, 0.5 + 0.35 * p)
+        label(c, name, W / 2 + 175, cy - 45, 48, a * prog(t, st + 0.3, 0.7), SERIF_B, INK, width=400)
+        label(c, sub, W / 2 + 175, cy + 95, 36, a * prog(t, st + 0.5, 0.7), SANS, SOFT, width=380)
 
 
 def scene_noms(c, t, a):
@@ -556,8 +557,9 @@ def scene_cta(c, t, a):
     put(c, text_img(CTA, SANS_B, 44, (255, 255, 255)), W / 2, 1340, a * p, 0.9 + 0.1 * p)
     lp = prog(t, t0 + 1.6, 0.8)
     label(c, 'При поддержке', W / 2, 1530, 36, a * lp, SANS, SOFT)
-    put(c, LOGO_P, W / 2 - 150, 1700, a * lp, 0.5)
-    put(c, LOGO_T, W / 2 + 150, 1700, a * lp, 0.55)
+    put(c, LOGO_P, W / 2 - 270, 1700, a * lp, 0.45)
+    put(c, LOGO_T, W / 2, 1700, a * lp, 0.5)
+    put(c, LOGO_D, W / 2 + 270, 1700, a * lp, 0.5)
 
 
 SCENES = [('title', scene_title), ('partners', scene_partners), ('noms', scene_noms), ('how', scene_how),
@@ -620,7 +622,7 @@ SFX_VOL = 0.6  # эффекты: ~ −5 dB (KIT K4.1)
 
 
 def main():
-    global PHONE, PHOTOS, LOGO_P, LOGO_T
+    global PHONE, PHOTOS, LOGO_P, LOGO_T, LOGO_D
     ap = argparse.ArgumentParser()
     ap.add_argument('--voice', help='файл с голосом за кадром (mp3/wav)')
     ap.add_argument('--preview', type=float, nargs='*', help='только кадры в указанные секунды (png)')
@@ -634,6 +636,8 @@ def main():
     LOGO_P.thumbnail((360, 400), Image.LANCZOS)
     LOGO_T = Image.open(ROOT / 'img' / 'troitsa.webp').convert('RGBA')
     LOGO_T.thumbnail((380, 380), Image.LANCZOS)
+    LOGO_D = Image.open(ROOT / 'img' / 'dk.webp').convert('RGBA')
+    LOGO_D.thumbnail((380, 380), Image.LANCZOS)
 
     def frame(t):
         c = bg.copy()
