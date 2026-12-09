@@ -1,4 +1,4 @@
-import { api, isDemo, aggregate } from './api.js?v=20261209n';
+import { api, isDemo, aggregate } from './api.js?v=20261209p';
 
 // ============================================================ утилиты
 const $ = (s, r = document) => r.querySelector(s);
@@ -193,10 +193,10 @@ const PARTNERS_HTML = `<section class="partners">
     <figure class="partner"><img src="img/pletnevo.webp" alt="Усадьба Плетнёво" loading="lazy">
       <figcaption><b>Усадьба Плетнёво</b><span>фермерское хозяйство</span></figcaption></figure>
     <div class="partners-amp">✦</div>
-    <figure class="partner"><img src="img/troitsa.webp?v=20261209n" alt="Троицкий храм в Троице" loading="lazy">
+    <figure class="partner"><img src="img/troitsa.webp?v=20261209p" alt="Троицкий храм в Троице" loading="lazy">
       <figcaption><b>Троицкий храм</b><span>село Троица</span></figcaption></figure>
     <div class="partners-amp">✦</div>
-    <figure class="partner"><img src="img/dk.webp?v=20261209n" alt="Троицкий Дом культуры" loading="lazy">
+    <figure class="partner"><img src="img/dk.webp?v=20261209p" alt="Троицкий Дом культуры" loading="lazy">
       <figcaption><b>Троицкий Дом культуры</b><span>село Троица</span></figcaption></figure>
   </div></section>`;
 async function pageHome() {
@@ -359,12 +359,12 @@ async function pageLive(embed) {
 // ============================================================ форма работы
 function workFormHtml(w, noms, groups, { admin = false } = {}) {
   w = w || { nominations: [] };
-  const photo = (i, url, req) => `
+  const photo = (i, url, req) => `<div class="photo-slot">
     <label class="photo-pick ${url ? 'has' : ''}">
       <input type="file" accept="image/*" name="file${i}" ${req && !url ? 'required' : ''}>
       <img class="preview" ${url ? `src="${esc(url)}"` : ''} alt="">
       <span class="ph">📷 ${i === 1 ? 'Фото 1' : 'Фото 2'}${req ? ' *' : ''}<br><small>нажмите, чтобы выбрать</small></span>
-    </label>`;
+    </label>${admin ? `<button type="button" class="photo-del" data-i="${i}" title="Удалить это фото" aria-label="Удалить фото ${i}">✕</button>` : ''}</div>`;
   const gl = [...groups];
   if (w.age_group && !gl.includes(w.age_group)) gl.push(w.age_group);
   return `<form class="work-form">
@@ -398,7 +398,13 @@ function workFormHtml(w, noms, groups, { admin = false } = {}) {
 function bindPhotoPreviews(form) {
   $$('.photo-pick input', form).forEach((inp) => inp.addEventListener('change', () => {
     const f = inp.files[0]; const pick = inp.closest('.photo-pick'); const img = $('.preview', pick);
-    if (f) { img.src = URL.createObjectURL(f); pick.classList.add('has'); }
+    if (f) { img.src = URL.createObjectURL(f); pick.classList.add('has'); delete pick.dataset.removed; }
+  }));
+  // ✕ у фото (только в управлении): убирает это фото из работы; можно сразу выбрать другое
+  $$('.photo-del', form).forEach((b) => b.addEventListener('click', () => {
+    const pick = b.previousElementSibling; const inp = $('input', pick); const img = $('.preview', pick);
+    if (!confirm(`Убрать фото ${b.dataset.i} из этой работы?\n\nИзменение сохранится после нажатия «Сохранить».`)) return;
+    inp.value = ''; img.removeAttribute('src'); pick.classList.remove('has'); pick.dataset.removed = '1';
   }));
 }
 
@@ -419,7 +425,8 @@ async function readWorkForm(form, existing = {}, { requireNom = false } = {}) {
   btn.disabled = true;
   try {
     const files = [form.file1.files[0], form.file2.files[0]];
-    const urls = [existing.photo1 || null, existing.photo2 || null];
+    const removed = $$('.photo-pick', form).map((p) => p.dataset.removed === '1');
+    const urls = [existing.photo1 || null, existing.photo2 || null].map((u, i) => (removed[i] ? null : u));
     const todo = files.filter(Boolean).length;
     let done = 0;
     if (todo) { bar.classList.remove('hidden'); bar.firstElementChild.style.width = '5%'; }
