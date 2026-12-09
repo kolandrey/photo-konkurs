@@ -16,7 +16,7 @@ create extension if not exists pgcrypto with schema extensions;
 
 create table if not exists settings (
   id               int primary key default 1 check (id = 1),
-  title            text    not null default 'Фотоконкурс',
+  title            text    not null default 'Фотоконкурс «Связь времён»',
   intro            text    not null default '',
   submissions_open boolean not null default true,   -- приём работ открыт
   voting_open      boolean not null default false,  -- текущий тур открыт для жюри

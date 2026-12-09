@@ -27,6 +27,8 @@ function remoteApi() {
     let data = null;
     try { data = text ? JSON.parse(text) : null; } catch { data = text; }
     if (!r.ok) throw new Error((data && data.message) || `Ошибка сервера (${r.status})`);
+    // название конкурса по умолчанию — «Связь времён» (если в настройках осталось просто «Фотоконкурс»)
+    if (data && data.settings && /^\s*фотоконкурс\s*$/i.test(data.settings.title || '')) data.settings.title = 'Фотоконкурс «Связь времён»';
     return data;
   }
 
