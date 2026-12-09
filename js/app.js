@@ -1,4 +1,4 @@
-import { api, isDemo, aggregate } from './api.js?v=20261209j';
+import { api, isDemo, aggregate } from './api.js?v=20261209k';
 
 // ============================================================ утилиты
 const $ = (s, r = document) => r.querySelector(s);
@@ -193,10 +193,10 @@ const PARTNERS_HTML = `<section class="partners">
     <figure class="partner"><img src="img/pletnevo.webp" alt="Усадьба Плетнёво" loading="lazy">
       <figcaption><b>Усадьба Плетнёво</b><span>фермерское хозяйство</span></figcaption></figure>
     <div class="partners-amp">✦</div>
-    <figure class="partner"><img src="img/troitsa.webp?v=20261209j" alt="Троицкий храм в Троице" loading="lazy">
+    <figure class="partner"><img src="img/troitsa.webp?v=20261209k" alt="Троицкий храм в Троице" loading="lazy">
       <figcaption><b>Троицкий храм</b><span>село Троица</span></figcaption></figure>
     <div class="partners-amp">✦</div>
-    <figure class="partner"><img src="img/dk.webp?v=20261209j" alt="Троицкий Дом культуры" loading="lazy">
+    <figure class="partner"><img src="img/dk.webp?v=20261209k" alt="Троицкий Дом культуры" loading="lazy">
       <figcaption><b>Троицкий Дом культуры</b><span>село Троица</span></figcaption></figure>
   </div></section>`;
 async function pageHome() {
@@ -446,7 +446,8 @@ async function pageSubmit() {
     shell(s.title, `<div class="card"><h2>Приём работ закрыт</h2><p><a href="#/">На главную</a></p></div>`, { live: s.live_public });
     return;
   }
-  const main = shell(s.title, `<div class="card narrow"><h1>Подать работу</h1>
+  const main = shell(s.title, `<div class="narrow">${PARTNERS_HTML.replace('class="partners"', 'class="partners mini tiny"')}</div>
+    <div class="card narrow"><h1>Подать работу</h1>
     <p class="muted">Заполните форму и прикрепите фотографии работы. Поля со звёздочкой обязательны.</p>
     ${workFormHtml(null, st.nominations, groupsOf(s))}</div>`, { live: s.live_public });
   const form = $('form', main);

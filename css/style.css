@@ -223,3 +223,12 @@ body.bare main { padding: 8px; } body.bare footer { display: none; }
 @media (max-width: 560px) { .partners.mini .partner { width: 100%; max-width: 330px; } }
 .consents { margin: 6px 0 4px; padding: 10px 12px; border-radius: 12px; background: #faf6ee; }
 .consents .check { margin: 4px 0; }
+/* ещё меньше — страница «Подать работу» */
+.partners.tiny { margin: 0 auto 14px; padding: 10px 12px 12px; }
+.partners.tiny .partners-title { font-size: .85rem; margin-bottom: 8px; }
+.partners.tiny .partners-row { gap: 8px; }
+.partners.tiny .partner { gap: 8px; padding: 5px 12px 5px 5px; }
+.partners.tiny .partner img { width: 40px; height: 40px; }
+.partners.tiny .partner figcaption b { font-size: .85rem; }
+.partners.tiny .partner figcaption span { font-size: .72rem; }
+.partners.tiny .partners-amp { display: none; }
