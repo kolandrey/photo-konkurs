@@ -172,6 +172,9 @@ body.bare main { padding: 8px; } body.bare footer { display: none; }
 .others { margin-top: 14px; padding-top: 10px; border-top: 1px dashed #ddd; display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: baseline; }
 .others .score-title, .others small { flex-basis: 100%; }
 .other { white-space: nowrap; }
-.dq-btn { width: 100%; margin-top: 8px; padding: 10px; border-radius: 14px; border: 2px dashed var(--line); background: #fff; color: var(--err); font-weight: 600; cursor: pointer; }
-.dq-btn.on { background: var(--err); border: 2px solid var(--err); color: #fff; }
-.dq-btn:disabled { opacity: .5; cursor: default; }
+.wrow.incomplete { background: #fde8e8; border-left-color: var(--err); box-shadow: 0 0 0 2px var(--err) inset, var(--shadow); }
+.tag.bad { background: var(--err); color: #fff; }
+.stage.dq { background: var(--err); color: #fff; }
+.wrow.is-dq { opacity: .75; }
+.btn.on-dq { color: var(--err); border-color: var(--err); }
+.flag-incomplete { color: var(--err); font-weight: 600; }

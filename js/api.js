@@ -106,7 +106,7 @@ function demoApi() {
   const checkAdmin = (p) => { if (p !== db.password) fail('Неверный пароль администратора'); };
   const juror = (t) => db.jurors.find((j) => j.token === t) || fail('Ссылка члена жюри недействительна. Обратитесь к организатору.');
   const approved = () => db.works.filter((w) => w.status === 'approved');
-  const strip = (w, hideAuthor) => ({ ...w, contact: null, author: hideAuthor ? null : w.author });
+  const strip = (w, hideAuthor) => ({ ...w, contact: null, incomplete: null, author: hideAuthor ? null : w.author });
   const sortedNoms = () => [...db.nominations].sort((a, b) => a.sort - b.sort || a.id - b.id);
   const groupList = () => db.settings.age_groups.split('\n').map((g) => g.trim()).filter(Boolean);
 
@@ -132,7 +132,7 @@ function demoApi() {
     const ok = new Set(approved().map((w) => w.id));
     return aggregate(db.votes.filter((v) => ok.has(v.work_id)));
   };
-  const eligible = (id) => db.works.find((w) => w.id === id && w.status === 'approved' && w.reached >= db.settings.round);
+  const eligible = (id) => db.works.find((w) => w.id === id && w.status === 'approved' && !w.dq && w.reached >= db.settings.round);
 
   const fns = {
     public_state() {
@@ -181,8 +181,7 @@ function demoApi() {
       if (!eligible(p.p_work)) fail(`Работа не участвует в ${r} туре`);
       const v = p.p_value;
       if (v != null) {
-        if (r === 1 && v !== 1 && v !== 0) fail('В 1 туре можно поставить только «1» или «Д»');
-        if (r === 2 && v !== 1) fail('В этом туре можно поставить только «1»');
+        if (r < 3 && v !== 1) fail('В этом туре можно поставить только «1»');
         if (r === 3 && (v < 1 || v > s.max_score)) fail(`Оценка должна быть от 1 до ${s.max_score}`);
       }
       db.votes = db.votes.filter((x) => !(x.juror_id === j.id && x.work_id === p.p_work && x.round === r));
@@ -213,10 +212,9 @@ function demoApi() {
         if (r < 1 || r > 3) fail('Сейчас нет идущего тура');
         if (r < 3) {
           t = threshold(r);
-          approved().filter((w) => w.reached === r).forEach((w) => {
-            const vs = db.votes.filter((v) => v.work_id === w.id && v.round === r);
-            const n = vs.filter((v) => v.value > 0).length;
-            if (n >= t && !vs.some((v) => v.value === 0)) { w.reached = r + 1; moved++; }
+          approved().filter((w) => w.reached === r && !w.dq).forEach((w) => {
+            const n = db.votes.filter((v) => v.work_id === w.id && v.round === r && v.value != null).length;
+            if (n >= t) { w.reached = r + 1; moved++; }
           });
         }
         Object.assign(s, { round: r + 1, voting_open: false, round_date: null });
@@ -273,6 +271,11 @@ function demoApi() {
       checkAdmin(p.p_pass);
       db.works.forEach((w) => { if (p.p_ids.includes(w.id)) w.status = p.p_status; });
     },
+    admin_set_flag(p) {
+      checkAdmin(p.p_pass);
+      if (!['dq', 'incomplete'].includes(p.p_flag)) fail('Неизвестная отметка');
+      db.works.forEach((w) => { if (p.p_ids.includes(w.id)) w[p.p_flag] = !!p.p_value; });
+    },
     admin_delete_work(p) {
       checkAdmin(p.p_pass);
       db.works = db.works.filter((w) => w.id !== p.p_id);
@@ -323,15 +326,14 @@ export function moscowNow() {
   return { date: `${p.year}-${p.month}-${p.day}`, hour: Number(p.hour) };
 }
 
-// Сводка голосов: [{work_id, round, votes, avg, views, dq}]; value 0 = «Д»
+// Сводка голосов: [{work_id, round, votes, avg, views}]
 export function aggregate(votes) {
   const m = new Map();
   for (const v of votes) {
     const k = v.work_id + ':' + v.round;
-    const a = m.get(k) || { work_id: v.work_id, round: v.round, votes: 0, sum: 0, views: 0, dq: 0 };
+    const a = m.get(k) || { work_id: v.work_id, round: v.round, votes: 0, sum: 0, views: 0 };
     a.views++;
-    if (v.value === 0) a.dq++;
-    else if (v.value != null) { a.votes++; a.sum += v.value; }
+    if (v.value != null) { a.votes++; a.sum += v.value; }
     m.set(k, a);
   }
   return [...m.values()].map(({ sum, ...a }) => ({ ...a, avg: a.votes ? Math.round((sum / a.votes) * 100) / 100 : null }));
@@ -387,6 +389,7 @@ export const api = {
     p_title: w.title || '', p_description: w.description || '', p_photo1: w.photo1, p_photo2: w.photo2 || null,
     p_status: w.status || null, p_nominations: w.nominations || [], p_group: w.age_group || '' }),
   adminSetStatus: (pass, ids, status) => impl.rpc('admin_set_status', { p_pass: pass, p_ids: ids, p_status: status }),
+  adminSetFlag: (pass, ids, flag, value) => impl.rpc('admin_set_flag', { p_pass: pass, p_ids: ids, p_flag: flag, p_value: value }),
   adminDeleteWork: (pass, id) => impl.rpc('admin_delete_work', { p_pass: pass, p_id: id }),
   adminAddJuror: (pass, name) => impl.rpc('admin_add_juror', { p_pass: pass, p_name: name }),
   adminDeleteJuror: (pass, id) => impl.rpc('admin_delete_juror', { p_pass: pass, p_id: id }),
