@@ -1003,7 +1003,16 @@ function adminResults({ pass, st, el, reload }) {
   const approved = st.works.filter((w) => w.status === 'approved');
   const cats = categories(st.nominations, st.groups, approved);
   const jurors = st.jurors;
-  const finalOf = (jid, wid) => st.votes.find((v) => v.juror_id === jid && v.work_id === wid && v.round === 3)?.value;
+  const voteOf = (jid, wid, r) => st.votes.find((v) => v.juror_id === jid && v.work_id === wid && v.round === r);
+  // Отметка члена жюри в туре r: «1», 👁 (открыл без «1»), — (не открывал), балл в финале
+  const markOf = (jid, w, r) => {
+    if (w.reached < r || R < r) return '';
+    const v = voteOf(jid, w.id, r);
+    if (!v) return '—';
+    return r < 3 ? (v.value === 1 ? '1' : '👁') : (v.value ?? '👁');
+  };
+  const jurorCell = (jid, w) => [1, 2, 3].filter((r) => w.reached >= r && R >= r)
+    .map((r) => `<span class="nowrap"><small class="muted">${r === 3 ? 'ф' : r + 'т'}</small> <b>${markOf(jid, w, r)}</b></span>`).join('<br>');
   const sorted = (c) => {
     const places = new Map(finalPlaces(c.works, sm).map((r) => [r.w.id, r.place]));
     return [...c.works].map((w) => ({ w, place: places.get(w.id) ?? null }))
@@ -1011,7 +1020,8 @@ function adminResults({ pass, st, el, reload }) {
         || statOf(sm, b.w, b.w.reached).votes - statOf(sm, a.w, a.w.reached).votes || a.w.id - b.w.id);
   };
   el.innerHTML = `<div class="toolbar"><button class="btn" id="csv">⬇ Скачать таблицу (Excel)</button>
-    <span class="muted">${roundTitle(R)}. Места — по среднему баллу финала. «Дошла до» можно поправить вручную.</span></div>
+    <span class="muted">${roundTitle(R)}. Места — по среднему баллу финала. «Дошла до» можно поправить вручную.<br>
+      В колонках жюри: <b>1т</b>, <b>2т</b> — 1 и 2 тур («1» — поставил «1», 👁 — открыл без «1», — — не открывал), <b>ф</b> — балл в финале.</span></div>
     ${cats.map((c) => `<div class="card"><h2>${esc(c.title)} <span class="muted small">${c.works.length} работ</span></h2>
       <div class="scroll"><table class="tbl res"><thead><tr><th>Место</th><th></th><th>Работа</th><th>Дошла до</th>
         <th>1 тур «1»</th><th>2 тур «1»</th><th>Финал, средний</th>
@@ -1026,7 +1036,7 @@ function adminResults({ pass, st, el, reload }) {
         <td>${s1.votes} <span class="muted small">/ ${s1.views}👁</span></td>
         <td>${w.reached >= 2 ? `${s2.votes} <span class="muted small">/ ${s2.views}👁</span>` : ''}</td>
         <td>${w.reached >= 3 ? `<b>${s3.avg ?? '—'}</b> <span class="muted small">(${s3.votes})</span>` : ''}</td>
-        ${jurors.map((j) => `<td>${finalOf(j.id, w.id) ?? ''}</td>`).join('')}</tr>`;
+        ${jurors.map((j) => `<td>${jurorCell(j.id, w)}</td>`).join('')}</tr>`;
       }).join('')}
       </tbody></table></div></div>`).join('') || '<div class="card muted">Нет принятых работ.</div>'}`;
   el.onchange = async (e) => {
@@ -1036,12 +1046,12 @@ function adminResults({ pass, st, el, reload }) {
   };
   $('#csv').onclick = () => {
     const out = [['Номинация · группа', 'Место', '№ работы', 'Название', 'Автор', 'Возраст', 'Группа', 'Контакт', 'Дошла до тура',
-      'Голосов «1» в 1 туре', 'Голосов «1» во 2 туре', 'Средний балл финала', 'Оценок в финале', ...jurors.map((j) => 'Финал: ' + j.name)]];
+      'Голосов «1» в 1 туре', 'Голосов «1» во 2 туре', 'Средний балл финала', 'Оценок в финале', ...jurors.flatMap((j) => [`${j.name}: 1 тур`, `${j.name}: 2 тур`, `${j.name}: финал`])]];
     cats.forEach((c) => sorted(c).forEach(({ w, place }) => {
       const s3 = statOf(sm, w, 3);
       out.push([c.title, place ?? '', w.id, w.title, w.author, w.age, w.age_group, w.contact, w.reached,
         statOf(sm, w, 1).votes, w.reached >= 2 ? statOf(sm, w, 2).votes : '', s3.avg == null ? '' : String(s3.avg).replace('.', ','),
-        w.reached >= 3 ? s3.votes : '', ...jurors.map((j) => finalOf(j.id, w.id) ?? '')]);
+        w.reached >= 3 ? s3.votes : '', ...jurors.flatMap((j) => [1, 2, 3].map((r) => String(markOf(j.id, w, r)).replace('👁', 'открыл').replace('—', 'не открыл')))]);
     }));
     downloadCsv(`itogi-${new Date().toISOString().slice(0, 10)}.csv`, out);
   };
