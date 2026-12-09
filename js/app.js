@@ -1,4 +1,4 @@
-import { api, isDemo, aggregate } from './api.js?v=20261209m';
+import { api, isDemo, aggregate } from './api.js?v=20261209n';
 
 // ============================================================ утилиты
 const $ = (s, r = document) => r.querySelector(s);
@@ -193,10 +193,10 @@ const PARTNERS_HTML = `<section class="partners">
     <figure class="partner"><img src="img/pletnevo.webp" alt="Усадьба Плетнёво" loading="lazy">
       <figcaption><b>Усадьба Плетнёво</b><span>фермерское хозяйство</span></figcaption></figure>
     <div class="partners-amp">✦</div>
-    <figure class="partner"><img src="img/troitsa.webp?v=20261209m" alt="Троицкий храм в Троице" loading="lazy">
+    <figure class="partner"><img src="img/troitsa.webp?v=20261209n" alt="Троицкий храм в Троице" loading="lazy">
       <figcaption><b>Троицкий храм</b><span>село Троица</span></figcaption></figure>
     <div class="partners-amp">✦</div>
-    <figure class="partner"><img src="img/dk.webp?v=20261209m" alt="Троицкий Дом культуры" loading="lazy">
+    <figure class="partner"><img src="img/dk.webp?v=20261209n" alt="Троицкий Дом культуры" loading="lazy">
       <figcaption><b>Троицкий Дом культуры</b><span>село Троица</span></figcaption></figure>
   </div></section>`;
 async function pageHome() {
@@ -689,6 +689,37 @@ async function pageJury(token) {
 const PASS_KEY = 'konkurs-admin-pass';
 const TABS = { works: 'Работы', import: 'Загрузка пачкой', noms: 'Номинации и группы', jury: 'Жюри', rounds: 'Туры', results: 'Итоги', settings: 'Настройки' };
 
+// Перекидное табло («как на стадионе»): цифры пролистываются и встают на значение.
+// Полная прокрутка — при первом показе за сеанс, дальше перекидываются только изменившиеся цифры.
+function flipCounter(el, value) {
+  const prev = ss.get('fb-last');
+  const target = String(value);
+  const width = target.length;
+  const pad = (v) => String(v).padStart(width, ' ');
+  const from = prev == null ? null : pad(prev);
+  const to = pad(target);
+  el.innerHTML = [...to].map(() => '<span class="fd"><span class="fd-n"></span></span>').join('');
+  const cards = [...el.children];
+  cards.forEach((card, i) => {
+    const n = card.firstElementChild;
+    const final = to[i] === ' ' ? '' : to[i];
+    const start = from ? (from[i] === ' ' ? '' : from[i]) : '0';
+    n.textContent = start;
+    if (from && start === final) { n.textContent = final; return; }
+    // сколько раз «перекинуть»: при первом показе — побольше, с задержкой по разрядам
+    const steps = from ? 4 + i * 2 : 8 + i * 4;
+    let k = 0;
+    const tick = () => {
+      k++;
+      card.classList.remove('flip'); void card.offsetWidth; card.classList.add('flip');
+      setTimeout(() => { n.textContent = k >= steps ? final : String((Number(n.textContent) || 0) + 1).slice(-1); }, 90);
+      if (k < steps) setTimeout(tick, 180);
+    };
+    setTimeout(tick, 150 + i * 120);
+  });
+  ss.set('fb-last', target);
+}
+
 async function pageAdmin(tab) {
   const pass = ss.get(PASS_KEY);
   if (!pass) return adminLogin();
@@ -707,9 +738,11 @@ async function pageAdmin(tab) {
   const main = shell(st.settings.title + ' — управление', `
     <div class="admin-tabs">${Object.entries(TABS).map(([k, v]) =>
       `<a href="#/admin/${k}" class="${k === tab ? 'on' : ''}">${v}${k === 'works' && pending ? ` <span class="pill">${pending}</span>` : ''}${k === 'rounds' && R >= 1 && R <= 3 && !st.vote_block ? ' <span class="dot"></span>' : ''}</a>`).join('')}
-      <button class="btn small" id="vote">🗳 Голосовать</button>
-      <button class="btn ghost small" id="logout">Выйти</button></div>
+      <div class="admin-actions"><button class="btn small" id="vote">🗳 Голосовать</button>
+      <div class="flipboard" title="Принято заявок"><span class="fb-label">Принято<br>заявок</span><span class="fb-digits" id="fbDigits"></span></div>
+      <button class="btn ghost small" id="logout">Выйти</button></div></div>
     <div id="tab"></div>`, { live: st.settings.live_public });
+  flipCounter($('#fbDigits', main), st.works.filter((w) => w.status === 'approved').length);
   $('#logout').onclick = () => { ss.del(PASS_KEY); location.hash = '#/'; };
   // «Голосовать»: администратор переходит в свой кабинет жюри (если он сам в жюри)
   $('#vote').onclick = () => {

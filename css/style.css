@@ -233,3 +233,14 @@ body.bare main { padding: 8px; } body.bare footer { display: none; }
 .partners.tiny .partner figcaption span { font-size: .72rem; }
 .partners.tiny .partners-amp { display: none; }
 .file-btn { cursor: pointer; } .backup-box { border: 1px dashed #b8975a; }
+/* перекидное табло «Принято заявок» (управление, между «Голосовать» и «Выйти») */
+.admin-actions { margin-left: auto; display: flex; align-items: center; gap: 6px; flex-wrap: nowrap; padding: 4px 0; }
+.admin-tabs .admin-actions #logout { margin-left: 0; }
+.flipboard { display: inline-flex; align-items: center; gap: 8px; padding: 4px 10px 4px 8px; margin: 0 6px; background: #1d1f24; border-radius: 10px; box-shadow: inset 0 0 0 1px #000, 0 2px 6px rgba(0,0,0,.25); }
+.fb-label { color: #f3c969; font-size: .62rem; line-height: 1.05; text-transform: uppercase; letter-spacing: .06em; font-weight: 700; text-align: right; }
+.fb-digits { display: inline-flex; gap: 3px; perspective: 300px; }
+.fd { position: relative; width: 24px; height: 34px; border-radius: 4px; background: linear-gradient(#34373f 0 50%, #2a2d34 50% 100%); color: #fff; font: 700 1.35rem/34px "Courier New", monospace; text-align: center; box-shadow: 0 1px 2px rgba(0,0,0,.6); transform-origin: 50% 50%; }
+.fd::after { content: ""; position: absolute; left: 0; right: 0; top: 50%; height: 1px; background: rgba(0,0,0,.75); }
+.fd.flip { animation: fdFlip .18s ease-in-out; }
+@keyframes fdFlip { 0% { transform: rotateX(0); } 50% { transform: rotateX(-90deg); filter: brightness(.6); } 100% { transform: rotateX(0); } }
+@media (max-width: 560px) { .admin-actions { margin-left: 0; } .fd { width: 20px; height: 30px; font-size: 1.15rem; line-height: 30px; } }
