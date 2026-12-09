@@ -436,6 +436,23 @@ async function pageJury(token) {
   if (!cats.find((c) => c.key === state.cat)) state.cat = cats[0]?.key;
   const isDone = (w) => (final ? my.get(w.id)?.value != null : my.has(w.id));
   const catOf = () => cats.find((c) => c.key === state.cat);
+  // голоса других членов жюри (если база ещё не обновлена — просто не показываем)
+  let others = { jurors: [], votes: [] };
+  const loadOthers = async () => { try { others = await api.juryOthers(token); } catch { /* нет функции — пропускаем */ } };
+  await loadOthers();
+  const otherMark = (jid, wid) => {
+    const v = others.votes.find((x) => x.juror_id === jid && x.work_id === wid);
+    return !v ? '<span class="muted">—</span>' : final ? `<b>${v.value ?? '👁'}</b>` : v.value === 1 ? '<b class="ok-text">1</b>' : '👁';
+  };
+  const othersHtml = (w) => !others.jurors.length || R < 1 || R > 3 ? '' : `<div class="others"><div class="score-title">Другие члены жюри:</div>
+    ${others.jurors.map((j) => `<span class="other">${esc(j.name)}: ${otherMark(j.id, w.id)}</span>`).join('')}
+    <small class="muted">${final ? 'балл' : '«1» — поставил «1»'}, 👁 — открыл, — — ещё не открывал</small></div>`;
+  const onesOf = (wid) => others.votes.filter((x) => x.work_id === wid && x.value === 1).length;
+  const timer = setInterval(async () => {
+    if (!location.hash.startsWith('#/jury')) return clearInterval(timer);
+    await loadOthers();
+    const box = $('#others-box'); if (box && box.dataset.w) box.innerHTML = othersHtml({ id: Number(box.dataset.w) });
+  }, 20000);
 
   const intro = R <= 0 ? 'Голосование ещё не началось. Можно заранее посмотреть работы.'
     : R >= 4 ? 'Голосование завершено. Спасибо за работу в жюри!'
@@ -474,7 +491,7 @@ async function pageJury(token) {
         const v = my.get(w.id);
         const badge = final ? (v?.value ?? '—') : v?.value === 1 ? '1' : v ? '👁' : '—';
         return `<div class="tile ${isDone(w) ? 'scored' : ''}" data-i="${i}"><img loading="lazy" src="${esc(w.photo1)}" alt="">
-          <span class="badge">${badge}</span>
+          <span class="badge">${badge}</span>${!final && others.jurors.length && onesOf(w.id) ? `<span class="badge left" title="«1» от других членов жюри">+${onesOf(w.id)}</span>` : ''}
           <div class="tile-cap"><b>№${w.id} ${esc(w.title || '')}</b></div></div>`;
       }).join('')}</div>`;
       pane.onclick = (e) => {
@@ -505,6 +522,7 @@ async function pageJury(token) {
         <div class="row-btns">
           ${final && cur?.value != null && canVote ? '<button class="btn ghost small" id="clear">Сбросить балл</button>' : '<span></span>'}
           <button class="btn ghost small" id="nextTodo">К следующей ${final ? 'неоценённой' : 'непросмотренной'} ⏭</button></div>
+        <div id="others-box" data-w="${w.id}">${othersHtml(w)}</div>
       </div></div>`;
 
     // «лайк»: отмечаем просмотр
@@ -1069,6 +1087,7 @@ function adminSettings({ pass, st, el, reload }) {
     <label>Текст на главной странице (условия, сроки)<textarea name="intro" rows="5">${esc(s.intro)}</textarea></label>
     <div class="switches">
       ${sw('submissions_open', 'Приём работ открыт', 'Участники могут отправлять работы через сайт')}
+      ${sw('jury_see_others', 'Жюри видит голоса друг друга', 'В кабинете жюри под каждой работой видно, кто из жюри её открыл и поставил «1» (или балл в финале)')}
       ${sw('live_public', 'Показывать ход голосования всем', 'Страница с голосами и выбывшими работами, обновляется сама')}
       ${sw('blind_judging', 'Скрыть имена авторов от жюри', 'Жюри видит только работу, возраст и описание')}
       ${sw('gallery_open', 'Показывать принятые работы всем', 'Галерея на главной странице')}
@@ -1090,7 +1109,7 @@ function adminSettings({ pass, st, el, reload }) {
     e.preventDefault();
     const f = e.target;
     const data = { title: f.title.value.trim(), intro: f.intro.value };
-    ['submissions_open', 'live_public', 'blind_judging', 'gallery_open', 'results_public'].forEach((k) => (data[k] = f[k].checked));
+    ['submissions_open', 'jury_see_others', 'live_public', 'blind_judging', 'gallery_open', 'results_public'].forEach((k) => (data[k] = f[k].checked));
     try { await api.adminSaveSettings(pass, data); publicCache = null; toast('Настройки сохранены'); reload(); } catch (er) { showErr(er); }
   };
   $('#pf').onsubmit = async (e) => {

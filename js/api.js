@@ -81,7 +81,7 @@ function demoApi() {
       settings: { title: 'Фотоконкурс (демо)', intro: 'Это демонстрационная версия: всё, что вы здесь делаете, хранится только в вашем браузере.',
         submissions_open: true, voting_open: true, gallery_open: true, results_public: false, live_public: true,
         blind_judging: true, max_score: 10, round: 1, round_date: null, time_limit: false, vote_from: 8, vote_to: 20,
-        pass1: 1, pass2: 0, age_groups: groups.join('\n') },
+        pass1: 1, pass2: 0, jury_see_others: true, age_groups: groups.join('\n') },
       password: 'admin',
       nominations: [
         { id: 1, title: 'Город и село', description: '', sort: 1 },
@@ -158,6 +158,13 @@ function demoApi() {
       return { juror: { id: j.id, name: j.name }, settings: db.settings, vote_block: voteBlock(), nominations: sortedNoms(),
         works: approved().filter((w) => w.reached >= min).map((w) => strip(w, db.settings.blind_judging)),
         votes: db.votes.filter((v) => v.juror_id === j.id).map(({ work_id, round, value }) => ({ work_id, round, value })) };
+    },
+    jury_others(p) {
+      const j = juror(p.p_token);
+      if (db.settings.jury_see_others === false) return { jurors: [], votes: [] };
+      const r = Math.min(Math.max(db.settings.round, 1), 3);
+      return { jurors: db.jurors.filter((x) => x.id !== j.id).map(({ id, name }) => ({ id, name })),
+        votes: db.votes.filter((v) => v.round === r && v.juror_id !== j.id).map(({ juror_id, work_id, value }) => ({ juror_id, work_id, value })) };
     },
     jury_view(p) {
       const j = juror(p.p_token);
@@ -361,6 +368,7 @@ export const api = {
     p_photo1: w.photo1, p_photo2: w.photo2, p_nominations: w.nominations, p_group: w.age_group || '' }),
   uploadPhoto: async (file) => impl.uploadPhoto(await resizeImage(file)),
   juryState: (token) => impl.rpc('jury_state', { p_token: token }),
+  juryOthers: (token) => impl.rpc('jury_others', { p_token: token }),
   juryView: (token, workId) => impl.rpc('jury_view', { p_token: token, p_work: workId }),
   juryVote: (token, workId, value) => impl.rpc('jury_vote', { p_token: token, p_work: workId, p_value: value }),
   adminState: (pass) => impl.rpc('admin_state', { p_pass: pass }),

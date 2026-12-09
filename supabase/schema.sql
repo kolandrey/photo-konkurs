@@ -34,6 +34,7 @@ alter table settings add column if not exists vote_to     int     not null defau
 alter table settings add column if not exists pass1       int     not null default 1;     -- голосов «1» для выхода во 2 тур (0 = большинство жюри)
 alter table settings add column if not exists pass2       int     not null default 0;     -- голосов «1» для выхода в финал (0 = большинство жюри)
 alter table settings add column if not exists live_public boolean not null default false; -- открыта страница «Ход голосования»
+alter table settings add column if not exists jury_see_others boolean not null default true; -- жюри видит голоса друг друга
 alter table settings add column if not exists age_groups  text    not null
   default E'Дошкольники\nШкольники\nВзрослые\nСемейная работа';
 insert into settings default values on conflict do nothing;
@@ -299,6 +300,21 @@ begin
   );
 end $$;
 
+-- Голоса других членов жюри в текущем туре (если это разрешено в настройках).
+create or replace function jury_others(p_token text) returns json
+language plpgsql stable security definer set search_path = public as $$
+declare j jurors; s settings;
+begin
+  j := _juror(p_token);
+  select * into s from settings where id = 1;
+  if not s.jury_see_others then return json_build_object('jurors', '[]'::json, 'votes', '[]'::json); end if;
+  return json_build_object(
+    'jurors', (select coalesce(json_agg(json_build_object('id', x.id, 'name', x.name) order by x.id), '[]'::json)
+               from jurors x where x.id <> j.id),
+    'votes', (select coalesce(json_agg(json_build_object('juror_id', v.juror_id, 'work_id', v.work_id, 'value', v.value)), '[]'::json)
+              from votes v where v.round = least(greatest(s.round, 1), 3) and v.juror_id <> j.id));
+end $$;
+
 -- Отметить, что член жюри открыл работу (аналог «лайка» под постом).
 create or replace function jury_view(p_token text, p_work bigint) returns void
 language plpgsql security definer set search_path = public as $$
@@ -367,6 +383,7 @@ begin
     gallery_open     = coalesce((p->>'gallery_open')::boolean, gallery_open),
     results_public   = coalesce((p->>'results_public')::boolean, results_public),
     live_public      = coalesce((p->>'live_public')::boolean, live_public),
+    jury_see_others  = coalesce((p->>'jury_see_others')::boolean, jury_see_others),
     blind_judging    = coalesce((p->>'blind_judging')::boolean, blind_judging),
     max_score        = coalesce((p->>'max_score')::int, max_score),
     time_limit       = coalesce((p->>'time_limit')::boolean, time_limit),

@@ -168,3 +168,7 @@ code { background: #f3eee6; padding: 1px 5px; border-radius: 4px; font-size: .9e
 .round-box { display: flex; gap: 10px; flex-wrap: wrap; margin: 10px 0; }
 .kv { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 0 20px; }
 body.bare main { padding: 8px; } body.bare footer { display: none; }
+.tile .badge.left { right: auto; left: 8px; background: rgba(0,0,0,.45); }
+.others { margin-top: 14px; padding-top: 10px; border-top: 1px dashed #ddd; display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: baseline; }
+.others .score-title, .others small { flex-basis: 100%; }
+.other { white-space: nowrap; }
