@@ -38,7 +38,7 @@ footer { text-align: center; padding: 30px 16px 40px; font-size: .85rem; } foote
 
 input, textarea, select { width: 100%; font: inherit; padding: 9px 11px; border: 1.5px solid var(--line); border-radius: 10px; background: #fff; color: inherit; }
 input:focus, textarea:focus, select:focus { outline: none; border-color: var(--accent-2); }
-input[type=checkbox] { width: auto; accent-color: var(--accent); transform: scale(1.2); }
+input[type=checkbox], input[type=radio] { width: auto; accent-color: var(--accent); transform: scale(1.2); }
 label { display: block; margin-bottom: 14px; font-weight: 500; }
 label > input, label > textarea, label > select { margin-top: 4px; font-weight: 400; }
 label.check { display: flex; gap: 10px; align-items: flex-start; font-weight: 400; margin-bottom: 8px; }
