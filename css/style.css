@@ -221,3 +221,5 @@ body.bare main { padding: 8px; } body.bare footer { display: none; }
 .partners.mini .partner figcaption span { font-size: .8rem; }
 .partners.mini .partners-amp { font-size: 1.1rem; }
 @media (max-width: 560px) { .partners.mini .partner { width: 100%; max-width: 330px; } }
+.consents { margin: 6px 0 4px; padding: 10px 12px; border-radius: 12px; background: #faf6ee; }
+.consents .check { margin: 4px 0; }

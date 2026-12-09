@@ -1,4 +1,4 @@
-import { api, isDemo, aggregate } from './api.js?v=20261209i';
+import { api, isDemo, aggregate } from './api.js?v=20261209j';
 
 // ============================================================ утилиты
 const $ = (s, r = document) => r.querySelector(s);
@@ -193,10 +193,10 @@ const PARTNERS_HTML = `<section class="partners">
     <figure class="partner"><img src="img/pletnevo.webp" alt="Усадьба Плетнёво" loading="lazy">
       <figcaption><b>Усадьба Плетнёво</b><span>фермерское хозяйство</span></figcaption></figure>
     <div class="partners-amp">✦</div>
-    <figure class="partner"><img src="img/troitsa.webp?v=20261209i" alt="Троицкий храм в Троице" loading="lazy">
+    <figure class="partner"><img src="img/troitsa.webp?v=20261209j" alt="Троицкий храм в Троице" loading="lazy">
       <figcaption><b>Троицкий храм</b><span>село Троица</span></figcaption></figure>
     <div class="partners-amp">✦</div>
-    <figure class="partner"><img src="img/dk.webp?v=20261209i" alt="Троицкий Дом культуры" loading="lazy">
+    <figure class="partner"><img src="img/dk.webp?v=20261209j" alt="Троицкий Дом культуры" loading="lazy">
       <figcaption><b>Троицкий Дом культуры</b><span>село Троица</span></figcaption></figure>
   </div></section>`;
 async function pageHome() {
@@ -373,16 +373,17 @@ function workFormHtml(w, noms, groups, { admin = false } = {}) {
       ${noms.map((n) => `<label class="check"><input type="radio" name="nom" value="${n.id}" ${w.nominations.includes(n.id) ? 'checked' : ''} ${admin ? '' : 'required'}>
         ${esc(n.title)}${n.description ? ` <small class="muted">— ${esc(n.description)}</small>` : ''}</label>`).join('')}
     </fieldset>` : ''}
-    <label>Контакт для связи (телефон или e-mail)<input name="contact" maxlength="300" value="${esc(w.contact)}">
+    <label>Контакт для связи (телефон или e-mail) ${admin ? '' : '*'}<input name="contact" maxlength="300" value="${esc(w.contact)}" ${admin ? '' : 'required'}>
       <small class="muted">Виден только организаторам</small></label>
-    <label>Название работы<input name="title" maxlength="300" value="${esc(w.title)}"></label>
-    <label>Описание<textarea name="description" rows="4" maxlength="5000">${esc(w.description)}</textarea></label>
+    <label>Название работы ${admin ? '' : '*'}<input name="title" maxlength="300" value="${esc(w.title)}" ${admin ? '' : 'required'}></label>
+    <label>Описание ${admin ? '' : '*'}<textarea name="description" rows="4" maxlength="5000" ${admin ? '' : 'required'}>${esc(w.description)}</textarea></label>
     <div class="row2 photos-pick">${photo(1, w.photo1, true)}${photo(2, w.photo2, false)}</div>
     ${admin ? `<label class="check flag-incomplete"><input type="checkbox" name="incomplete" ${w.incomplete ? 'checked' : ''}> ⚠ Неполные данные <small class="muted">— строка будет подсвечена красным, пока не снимете галочку</small></label>
     <label class="check"><input type="checkbox" name="dq" ${w.dq ? 'checked' : ''}> «Д» — дисквалифицирована <small class="muted">— снимается с голосования</small></label>` : ''}
     ${admin ? `<label>Статус<select name="status">${Object.entries(STATUS).map(([k, v]) =>
       `<option value="${k}" ${(w.status || 'approved') === k ? 'selected' : ''}>${v}</option>`).join('')}</select></label>`
-    : `<label class="check"><input type="checkbox" required> Я согласен(на) с условиями конкурса и публикацией работы</label>`}
+    : `<div class="consents"><label class="check"><input type="checkbox" name="agree_rules" required> Я согласен(на) с условиями конкурса и публикацией работ *</label>
+      <label class="check"><input type="checkbox" name="agree_pd" required> Я согласен(на) на обработку персональных данных *</label></div>`}
     <div class="progress hidden"><div></div></div>
     <button class="btn big" type="submit">${admin ? 'Сохранить' : 'Отправить работу'}</button>
   </form>`;
@@ -400,6 +401,13 @@ async function readWorkForm(form, existing = {}, { requireNom = false } = {}) {
   const noms = fd.getAll('nom').map(Number);
   if (fd.get('author').trim().split(/\s+/).length < 2) throw new Error('Укажите имя и фамилию автора');
   if (requireNom && $$('input[name=nom]', form).length && !noms.length) throw new Error('Выберите номинацию');
+  if (form.agree_rules) { // форма участника
+    if (!fd.get('contact').trim()) throw new Error('Укажите контакт для связи');
+    if (!fd.get('title').trim()) throw new Error('Укажите название работы');
+    if (!fd.get('description').trim()) throw new Error('Добавьте описание работы');
+    if (!form.agree_rules.checked || !form.agree_pd.checked)
+      throw new Error('Без согласия с условиями конкурса и на обработку персональных данных работа не принимается');
+  }
   const bar = $('.progress', form);
   const btn = $('button[type=submit]', form);
   btn.disabled = true;
