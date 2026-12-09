@@ -181,7 +181,8 @@ function demoApi() {
       if (!eligible(p.p_work)) fail(`Работа не участвует в ${r} туре`);
       const v = p.p_value;
       if (v != null) {
-        if (r < 3 && v !== 1) fail('В этом туре можно поставить только «1»');
+        if (r === 1 && v !== 1 && v !== 0) fail('В 1 туре: «проходит» или «не проходит»');
+        if (r === 2 && v !== 1) fail('В этом туре можно поставить только «1»');
         if (r === 3 && (v < 1 || v > s.max_score)) fail(`Оценка должна быть от 1 до ${s.max_score}`);
       }
       db.votes = db.votes.filter((x) => !(x.juror_id === j.id && x.work_id === p.p_work && x.round === r));
@@ -213,7 +214,7 @@ function demoApi() {
         if (r < 3) {
           t = threshold(r);
           approved().filter((w) => w.reached === r && !w.dq).forEach((w) => {
-            const n = db.votes.filter((v) => v.work_id === w.id && v.round === r && v.value != null).length;
+            const n = db.votes.filter((v) => v.work_id === w.id && v.round === r && v.value === 1).length;
             if (n >= t) { w.reached = r + 1; moved++; }
           });
         }
@@ -331,9 +332,10 @@ export function aggregate(votes) {
   const m = new Map();
   for (const v of votes) {
     const k = v.work_id + ':' + v.round;
-    const a = m.get(k) || { work_id: v.work_id, round: v.round, votes: 0, sum: 0, views: 0 };
+    const a = m.get(k) || { work_id: v.work_id, round: v.round, votes: 0, sum: 0, views: 0, no: 0 };
     a.views++;
-    if (v.value != null) { a.votes++; a.sum += v.value; }
+    if (v.value === 0) a.no++; // 1 тур: «не проходит»
+    else if (v.value != null) { a.votes++; a.sum += v.value; }
     m.set(k, a);
   }
   return [...m.values()].map(({ sum, ...a }) => ({ ...a, avg: a.votes ? Math.round((sum / a.votes) * 100) / 100 : null }));

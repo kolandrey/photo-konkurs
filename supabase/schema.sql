@@ -213,8 +213,9 @@ $$;
 create or replace function _stats_json() returns json
 language sql stable security definer set search_path = public as $$
   select coalesce(json_agg(x), '[]'::json) from (
-    select v.work_id, v.round, count(v.value)::int as votes,
-           round(avg(v.value)::numeric, 2) as avg, count(*)::int as views
+    select v.work_id, v.round, count(nullif(v.value, 0))::int as votes,
+           round(avg(nullif(v.value, 0))::numeric, 2) as avg, count(*)::int as views,
+           count(*) filter (where v.value = 0)::int as no
     from votes v join works w on w.id = v.work_id
     where w.status = 'approved'
     group by v.work_id, v.round) x;
@@ -345,7 +346,9 @@ begin
     raise exception 'Работа не участвует в % туре', s.round;
   end if;
   if p_value is not null then
-    if s.round < 3 and p_value <> 1 then raise exception 'В этом туре можно поставить только «1»'; end if;
+    -- 1 тур: 1 = «проходит во 2 тур», 0 = «не проходит»
+    if s.round = 1 and p_value not in (0, 1) then raise exception 'В 1 туре: «проходит» или «не проходит»'; end if;
+    if s.round = 2 and p_value <> 1 then raise exception 'В этом туре можно поставить только «1»'; end if;
     if s.round = 3 and (p_value < 1 or p_value > s.max_score) then
       raise exception 'Оценка должна быть от 1 до %', s.max_score;
     end if;
@@ -423,7 +426,7 @@ begin
       t := _threshold(s, r);
       update works w set reached = r + 1
       where w.status = 'approved' and not w.dq and w.reached = r
-        and (select count(v.value) from votes v where v.work_id = w.id and v.round = r) >= t;
+        and (select count(*) filter (where v.value = 1) from votes v where v.work_id = w.id and v.round = r) >= t;
       get diagnostics moved = row_count;
     end if;
     update settings set round = r + 1, voting_open = false, round_date = null where id = 1;

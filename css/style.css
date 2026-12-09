@@ -178,3 +178,6 @@ body.bare main { padding: 8px; } body.bare footer { display: none; }
 .wrow.is-dq { opacity: .75; }
 .btn.on-dq { color: var(--err); border-color: var(--err); }
 .flag-incomplete { color: var(--err); font-weight: 600; }
+.pass-btns { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.one-btn.no.on { background: var(--err); border-color: var(--err); color: #fff; }
+@media (max-width: 520px) { .pass-btns { grid-template-columns: 1fr; } }
