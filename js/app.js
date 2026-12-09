@@ -464,7 +464,8 @@ async function pageJury(token) {
     : `${r} тур: откройте каждую работу. Если она достойна следующего тура — нажмите «1». Просмотр засчитывается сам (как лайк под постом).`;
 
   const main = shell(s.title, `<div class="jury-head card">
-      <div><h1>Кабинет жюри</h1><p class="muted">${esc(st.juror.name)} · ${roundTitle(R)} · всё сохраняется автоматически</p></div>
+      <div><h1>Кабинет жюри</h1><p class="muted">${esc(st.juror.name)} · ${roundTitle(R)} · всё сохраняется автоматически
+        ${ss.get(PASS_KEY) ? ' · <a href="#/admin/works">← вернуться в управление</a>' : ''}</p></div>
       <div class="jury-total" id="total"></div></div>
     <div class="card ${canVote ? '' : 'warn'}">${esc(intro)}${!canVote && R >= 1 && R <= 3 ? `<br><b>${esc(st.vote_block)}</b>` : ''}</div>
     <div class="chips" id="cats"></div>
@@ -617,9 +618,24 @@ async function pageAdmin(tab) {
   const main = shell(st.settings.title + ' — управление', `
     <div class="admin-tabs">${Object.entries(TABS).map(([k, v]) =>
       `<a href="#/admin/${k}" class="${k === tab ? 'on' : ''}">${v}${k === 'works' && pending ? ` <span class="pill">${pending}</span>` : ''}${k === 'rounds' && R >= 1 && R <= 3 && !st.vote_block ? ' <span class="dot"></span>' : ''}</a>`).join('')}
+      <button class="btn small" id="vote">🗳 Голосовать</button>
       <button class="btn ghost small" id="logout">Выйти</button></div>
     <div id="tab"></div>`, { live: st.settings.live_public });
   $('#logout').onclick = () => { ss.del(PASS_KEY); location.hash = '#/'; };
+  // «Голосовать»: администратор переходит в свой кабинет жюри (если он сам в жюри)
+  $('#vote').onclick = () => {
+    const js = st.jurors;
+    if (!js.length) { toast('Сначала добавьте себя и других членов жюри во вкладке «Жюри»'); location.hash = '#/admin/jury'; return; }
+    const saved = js.find((j) => String(j.id) === localStorage.getItem('konkurs-me'));
+    if (saved) { location.hash = '#/jury/' + saved.token; return; }
+    const m = modal(`<h2>Голосовать как…</h2><p class="muted">Выберите себя в списке жюри — откроется кабинет жюри с крупными фото и кнопками голосования.</p>
+      <div class="chips">${js.map((j) => `<button class="chip" data-j="${j.id}">${esc(j.name)}</button>`).join('')}</div>`);
+    m.el.onclick = (e) => {
+      const b = e.target.closest('[data-j]'); if (!b) return;
+      const j = js.find((x) => String(x.id) === b.dataset.j);
+      localStorage.setItem('konkurs-me', j.id); m.close(); location.hash = '#/jury/' + j.token;
+    };
+  };
   const ctx = { pass, st, el: $('#tab', main), reload: () => pageAdmin(tab) };
   ({ works: adminWorks, import: adminImport, noms: adminNoms, jury: adminJury, rounds: adminRounds, results: adminResults, settings: adminSettings })[tab](ctx);
 }
