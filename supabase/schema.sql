@@ -93,7 +93,7 @@ create table if not exists jurors (
 );
 
 -- Голоса жюри. Строка есть = член жюри открыл работу в этом туре («лайк»).
--- value: 1 и 2 тур — 1 («проходит дальше») или пусто; финал — балл.
+-- value: 1 и 2 тур — 1 («проходит дальше») или пусто; в 1 туре 0 = «Д» (дисквалификация); финал — балл.
 create table if not exists votes (
   juror_id   bigint references jurors on delete cascade,
   work_id    bigint references works  on delete cascade,
@@ -205,12 +205,13 @@ returns json language sql stable security definer set search_path = public as $$
   where (p_all or w.status = 'approved') and w.reached >= p_min_reached;
 $$;
 
--- Сводка голосов: [{work_id, round, votes, avg, views}]
+-- Сводка голосов: [{work_id, round, votes, avg, views, dq}]
 create or replace function _stats_json() returns json
 language sql stable security definer set search_path = public as $$
   select coalesce(json_agg(x), '[]'::json) from (
-    select v.work_id, v.round, count(v.value)::int as votes,
-           round(avg(v.value)::numeric, 2) as avg, count(*)::int as views
+    select v.work_id, v.round, count(nullif(v.value, 0))::int as votes,
+           round(avg(nullif(v.value, 0))::numeric, 2) as avg, count(*)::int as views,
+           count(*) filter (where v.value = 0)::int as dq
     from votes v join works w on w.id = v.work_id
     where w.status = 'approved'
     group by v.work_id, v.round) x;
@@ -341,7 +342,8 @@ begin
     raise exception 'Работа не участвует в % туре', s.round;
   end if;
   if p_value is not null then
-    if s.round < 3 and p_value <> 1 then raise exception 'В этом туре можно поставить только «1»'; end if;
+    if s.round = 1 and p_value not in (0, 1) then raise exception 'В 1 туре можно поставить только «1» или «Д»'; end if;
+    if s.round = 2 and p_value <> 1 then raise exception 'В этом туре можно поставить только «1»'; end if;
     if s.round = 3 and (p_value < 1 or p_value > s.max_score) then
       raise exception 'Оценка должна быть от 1 до %', s.max_score;
     end if;
@@ -419,7 +421,8 @@ begin
       t := _threshold(s, r);
       update works w set reached = r + 1
       where w.status = 'approved' and w.reached = r
-        and (select count(v.value) from votes v where v.work_id = w.id and v.round = r) >= t;
+        and (select count(nullif(v.value, 0)) from votes v where v.work_id = w.id and v.round = r) >= t
+        and not exists (select 1 from votes v where v.work_id = w.id and v.round = r and v.value = 0);
       get diagnostics moved = row_count;
     end if;
     update settings set round = r + 1, voting_open = false, round_date = null where id = 1;

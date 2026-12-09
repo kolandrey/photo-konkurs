@@ -181,7 +181,8 @@ function demoApi() {
       if (!eligible(p.p_work)) fail(`Работа не участвует в ${r} туре`);
       const v = p.p_value;
       if (v != null) {
-        if (r < 3 && v !== 1) fail('В этом туре можно поставить только «1»');
+        if (r === 1 && v !== 1 && v !== 0) fail('В 1 туре можно поставить только «1» или «Д»');
+        if (r === 2 && v !== 1) fail('В этом туре можно поставить только «1»');
         if (r === 3 && (v < 1 || v > s.max_score)) fail(`Оценка должна быть от 1 до ${s.max_score}`);
       }
       db.votes = db.votes.filter((x) => !(x.juror_id === j.id && x.work_id === p.p_work && x.round === r));
@@ -213,8 +214,9 @@ function demoApi() {
         if (r < 3) {
           t = threshold(r);
           approved().filter((w) => w.reached === r).forEach((w) => {
-            const n = db.votes.filter((v) => v.work_id === w.id && v.round === r && v.value != null).length;
-            if (n >= t) { w.reached = r + 1; moved++; }
+            const vs = db.votes.filter((v) => v.work_id === w.id && v.round === r);
+            const n = vs.filter((v) => v.value > 0).length;
+            if (n >= t && !vs.some((v) => v.value === 0)) { w.reached = r + 1; moved++; }
           });
         }
         Object.assign(s, { round: r + 1, voting_open: false, round_date: null });
@@ -321,14 +323,15 @@ export function moscowNow() {
   return { date: `${p.year}-${p.month}-${p.day}`, hour: Number(p.hour) };
 }
 
-// Сводка голосов: [{work_id, round, votes, avg, views}]
+// Сводка голосов: [{work_id, round, votes, avg, views, dq}]; value 0 = «Д»
 export function aggregate(votes) {
   const m = new Map();
   for (const v of votes) {
     const k = v.work_id + ':' + v.round;
-    const a = m.get(k) || { work_id: v.work_id, round: v.round, votes: 0, sum: 0, views: 0 };
+    const a = m.get(k) || { work_id: v.work_id, round: v.round, votes: 0, sum: 0, views: 0, dq: 0 };
     a.views++;
-    if (v.value != null) { a.votes++; a.sum += v.value; }
+    if (v.value === 0) a.dq++;
+    else if (v.value != null) { a.votes++; a.sum += v.value; }
     m.set(k, a);
   }
   return [...m.values()].map(({ sum, ...a }) => ({ ...a, avg: a.votes ? Math.round((sum / a.votes) * 100) / 100 : null }));
