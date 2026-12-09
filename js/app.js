@@ -1,4 +1,4 @@
-import { api, isDemo, aggregate } from './api.js?v=20261209p';
+import { api, isDemo, aggregate } from './api.js?v=20261209r';
 
 // ============================================================ утилиты
 const $ = (s, r = document) => r.querySelector(s);
@@ -193,10 +193,10 @@ const PARTNERS_HTML = `<section class="partners">
     <figure class="partner"><img src="img/pletnevo.webp" alt="Усадьба Плетнёво" loading="lazy">
       <figcaption><b>Усадьба Плетнёво</b><span>фермерское хозяйство</span></figcaption></figure>
     <div class="partners-amp">✦</div>
-    <figure class="partner"><img src="img/troitsa.webp?v=20261209p" alt="Троицкий храм в Троице" loading="lazy">
+    <figure class="partner"><img src="img/troitsa.webp?v=20261209r" alt="Троицкий храм в Троице" loading="lazy">
       <figcaption><b>Троицкий храм</b><span>село Троица</span></figcaption></figure>
     <div class="partners-amp">✦</div>
-    <figure class="partner"><img src="img/dk.webp?v=20261209p" alt="Троицкий Дом культуры" loading="lazy">
+    <figure class="partner"><img src="img/dk.webp?v=20261209r" alt="Троицкий Дом культуры" loading="lazy">
       <figcaption><b>Троицкий Дом культуры</b><span>село Троица</span></figcaption></figure>
   </div></section>`;
 async function pageHome() {
@@ -406,6 +406,79 @@ function bindPhotoPreviews(form) {
     if (!confirm(`Убрать фото ${b.dataset.i} из этой работы?\n\nИзменение сохранится после нажатия «Сохранить».`)) return;
     inp.value = ''; img.removeAttribute('src'); pick.classList.remove('has'); pick.dataset.removed = '1';
   }));
+  // склеенные фото (несколько снимков через белую полосу): свой ✕ у каждого снимка
+  $$('.photo-del', form).forEach(async (b) => {
+    const slot = b.parentElement; const pick = $('.photo-pick', slot); const img = $('.preview', pick);
+    const src = img.getAttribute('src'); if (!src) return;
+    const found = await findPieces(src); if (!found || img.getAttribute('src') !== src) return;
+    pick._pieces = { ...found, removed: new Set() };
+    const r = found.bmp.width / found.bmp.height, box = 4 / 3; // .photo-pick — 4:3, фото вписано (contain)
+    const [w, h] = r > box ? [100, (box / r) * 100] : [(r / box) * 100, 100];
+    const total = found.axis === 'x' ? found.bmp.width : found.bmp.height;
+    const lay = document.createElement('div'); lay.className = 'pieces';
+    Object.assign(lay.style, { width: w + '%', height: h + '%', left: (100 - w) / 2 + '%', top: (100 - h) / 2 + '%' });
+    lay.innerHTML = found.segs.map(([a, z], k) => {
+      const p = (a / total) * 100, s = ((z - a) / total) * 100;
+      const pos = found.axis === 'x' ? `left:${p}%;width:${s}%;top:0;height:100%` : `top:${p}%;height:${s}%;left:0;width:100%`;
+      return `<div class="piece" style="${pos}"><span class="piece-off">убрано</span>
+        <button type="button" class="photo-del piece-del" data-k="${k}" title="Убрать этот снимок" aria-label="Убрать снимок ${k + 1}">✕</button></div>`;
+    }).join('');
+    slot.append(lay); slot.classList.add('split');
+    $$('.piece-del', lay).forEach((pb) => pb.addEventListener('click', () => {
+      const k = Number(pb.dataset.k); const set = pick._pieces.removed; const piece = pb.parentElement;
+      if (set.has(k)) set.delete(k); else set.add(k);
+      piece.classList.toggle('off', set.has(k));
+      pb.textContent = set.has(k) ? '↺' : '✕';
+      pb.title = set.has(k) ? 'Вернуть этот снимок' : 'Убрать этот снимок';
+    }));
+    $('input', pick).addEventListener('change', () => { lay.remove(); slot.classList.remove('split'); pick._pieces = null; });
+  });
+}
+
+// Ищет склейку: белые полосы во всю высоту (снимки рядом) или во всю ширину (друг под другом).
+async function findPieces(src) {
+  try {
+    const bmp = await createImageBitmap(await (await fetch(src)).blob());
+    const W = bmp.width, H = bmp.height;
+    const c = document.createElement('canvas'); c.width = W; c.height = H;
+    const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(bmp, 0, 0);
+    const d = g.getImageData(0, 0, W, H).data;
+    const col = new Uint32Array(W), row = new Uint32Array(H);
+    for (let y = 0, o = 0; y < H; y++) for (let x = 0; x < W; x++, o += 4)
+      if (d[o] > 232 && d[o + 1] > 232 && d[o + 2] > 232) { col[x]++; row[y]++; }
+    const cut = (cnt, full, len) => {
+      const segs = []; let start = 0, x = 0;
+      while (x < len) {
+        if (cnt[x] >= full * 0.985) {
+          let e = x; while (e < len && cnt[e] >= full * 0.985) e++;
+          if (e - x >= 3 && x > len * 0.08 && e < len * 0.92) { segs.push([start, x]); start = e; }
+          x = e;
+        } else x++;
+      }
+      segs.push([start, len]);
+      return segs.length > 1 && segs.every(([a, z]) => z - a >= len * 0.15) ? segs : null;
+    };
+    const sx = cut(col, H, W); if (sx) return { bmp, axis: 'x', segs: sx };
+    const sy = cut(row, W, H); if (sy) return { bmp, axis: 'y', segs: sy };
+  } catch { /* не картинка или нет доступа — значит без крестиков у снимков */ }
+  return null;
+}
+
+// Собирает картинку заново из оставшихся снимков склейки (тем же порядком, с белой полосой между ними).
+async function composePieces({ bmp, axis, segs, removed }) {
+  const keep = segs.filter((_, k) => !removed.has(k)); if (!keep.length) return null;
+  const GAP = 16, len = keep.reduce((s, [a, z]) => s + z - a, 0) + GAP * (keep.length - 1);
+  const c = document.createElement('canvas');
+  c.width = axis === 'x' ? len : bmp.width; c.height = axis === 'x' ? bmp.height : len;
+  const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
+  let p = 0;
+  for (const [a, z] of keep) {
+    if (axis === 'x') g.drawImage(bmp, a, 0, z - a, bmp.height, p, 0, z - a, bmp.height);
+    else g.drawImage(bmp, 0, a, bmp.width, z - a, 0, p, bmp.width, z - a);
+    p += z - a + GAP;
+  }
+  const blob = await new Promise((res) => c.toBlob(res, 'image/jpeg', 0.92));
+  return new File([blob], 'photo.jpg', { type: 'image/jpeg' });
 }
 
 async function readWorkForm(form, existing = {}, { requireNom = false } = {}) {
@@ -425,8 +498,15 @@ async function readWorkForm(form, existing = {}, { requireNom = false } = {}) {
   btn.disabled = true;
   try {
     const files = [form.file1.files[0], form.file2.files[0]];
-    const removed = $$('.photo-pick', form).map((p) => p.dataset.removed === '1');
+    const picks = $$('.photo-pick', form);
+    const removed = picks.map((p) => p.dataset.removed === '1');
     const urls = [existing.photo1 || null, existing.photo2 || null].map((u, i) => (removed[i] ? null : u));
+    for (let i = 0; i < 2; i++) { // из склейки убрали часть снимков — собираем картинку из оставшихся
+      const pc = picks[i]?._pieces;
+      if (files[i] || removed[i] || !pc || !pc.removed.size) continue;
+      const f = await composePieces(pc);
+      if (f) files[i] = f; else urls[i] = null;
+    }
     const todo = files.filter(Boolean).length;
     let done = 0;
     if (todo) { bar.classList.remove('hidden'); bar.firstElementChild.style.width = '5%'; }

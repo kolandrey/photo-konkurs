@@ -61,6 +61,14 @@ code { background: #f3eee6; padding: 1px 5px; border-radius: 4px; font-size: .9e
   display: none; align-items: center; justify-content: center; cursor: pointer; box-shadow: 0 2px 6px rgba(0,0,0,.35); padding: 0; }
 .photo-del:hover { background: #962d22; transform: scale(1.08); }
 .photo-slot:has(.photo-pick.has) .photo-del { display: flex; }
+.photo-slot.split > .photo-del { display: none !important; }
+.pieces { position: absolute; z-index: 2; pointer-events: none; }
+.piece { position: absolute; }
+.piece .piece-del { position: absolute; top: 6px; right: 6px; width: 28px; height: 28px; font-size: 14px; pointer-events: auto; display: flex; }
+.piece .piece-off { display: none; }
+.piece.off { background: rgba(255,255,255,.78); display: flex; align-items: center; justify-content: center; }
+.piece.off .piece-off { display: block; color: #c0392b; font-weight: bold; }
+.piece.off .piece-del { background: #2e7d32; }
 
 .progress { height: 8px; background: var(--line); border-radius: 4px; overflow: hidden; margin: 10px 0; }
 .progress > div, .bar > div { height: 100%; background: var(--ok); width: 0; transition: width .3s; }
