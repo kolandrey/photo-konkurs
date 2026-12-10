@@ -133,7 +133,10 @@ code { background: #f3eee6; padding: 1px 5px; border-radius: 4px; font-size: .9e
 .admin-tabs #logout { margin-left: auto; }
 .wlist { display: flex; flex-direction: column; gap: 8px; }
 .wrow { display: grid; grid-template-columns: 90px 90px 1fr auto; gap: 12px; align-items: center; background: #fff; border-radius: 12px; padding: 8px; box-shadow: var(--shadow); border-left: 5px solid var(--line); }
-.wrow.st-pending { border-left-color: var(--warn); } .wrow.st-approved { border-left-color: var(--ok); } .wrow.st-rejected { border-left-color: var(--err); opacity: .65; }
+.wrow.st-pending { border-left-color: var(--warn); }
+.wrow.st-pending { background: #fff7dc; }
+.wrow.st-pending .wact .status { background: #f0a500; color: #fff; font-weight: bold; padding: 2px 10px; border-radius: 999px; }
+.wrow.st-pending .wact .status::before { content: "● "; } .wrow.st-approved { border-left-color: var(--ok); } .wrow.st-rejected { border-left-color: var(--err); opacity: .65; }
 .wrow img { width: 90px; height: 68px; object-fit: cover; border-radius: 8px; cursor: zoom-in; background: #eee; }
 .noimg { font-size: .75rem; color: var(--muted); text-align: center; }
 .winfo { display: flex; flex-direction: column; min-width: 0; } .winfo span { font-size: .88rem; color: var(--muted); }

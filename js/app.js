@@ -1,4 +1,4 @@
-import { api, isDemo, aggregate } from './api.js?v=20261210b';
+import { api, isDemo, aggregate } from './api.js?v=20261210c';
 
 // ============================================================ утилиты
 const $ = (s, r = document) => r.querySelector(s);
@@ -11,7 +11,7 @@ const ss = { // sessionStorage, который не падает в «песоч
   set: (k, v) => { try { sessionStorage.setItem(k, v); } catch { mem[k] = String(v); } },
   del: (k) => { try { sessionStorage.removeItem(k); } catch { delete mem[k]; } },
 };
-const STATUS = { pending: 'На проверке', approved: 'Принята', rejected: 'Отклонена' };
+const STATUS = { pending: 'Не просмотрена', approved: 'Принята', rejected: 'Отклонена' };
 const baseUrl = () => location.origin + location.pathname;
 const juryLink = (token) => `${baseUrl()}#/jury/${token}`;
 
@@ -193,10 +193,10 @@ const PARTNERS_HTML = `<section class="partners">
     <a class="partner" href="https://www.pletenevo.ru" target="_blank" rel="noopener" title="Сайт усадьбы Плетнёво"><img src="img/pletnevo.webp" alt="Усадьба Плетнёво" loading="lazy">
       <span class="pcap"><b>Усадьба Плетнёво</b><span>фермерское хозяйство</span></span></a>
     <div class="partners-amp">✦</div>
-    <a class="partner" href="https://troickiy76.cerkov.ru/letopis/" target="_blank" rel="noopener" title="Сайт Троицкого храма"><img src="img/troitsa.webp?v=20261210b" alt="Троицкий храм в Троице" loading="lazy">
+    <a class="partner" href="https://troickiy76.cerkov.ru/letopis/" target="_blank" rel="noopener" title="Сайт Троицкого храма"><img src="img/troitsa.webp?v=20261210c" alt="Троицкий храм в Троице" loading="lazy">
       <span class="pcap"><b>Троицкий храм</b><span>село Троица</span></span></a>
     <div class="partners-amp">✦</div>
-    <div class="partner"><img src="img/dk.webp?v=20261210b" alt="Троицкий Дом культуры" loading="lazy">
+    <div class="partner"><img src="img/dk.webp?v=20261210c" alt="Троицкий Дом культуры" loading="lazy">
       <span class="pcap"><b>Троицкий Дом культуры</b><span>село Троица</span></span></div>
   </div></section>`;
 async function pageHome() {
@@ -877,7 +877,7 @@ function adminWorks({ pass, st, el, reload }) {
       <select id="fg"><option value="">Все группы</option><option value="-1">Без группы</option>
         ${st.groups.map((g) => `<option>${esc(g)}</option>`).join('')}</select>
       <input id="fq" type="search" placeholder="Поиск: автор, название, №">
-      <button class="btn ghost" id="approveAll">✔ Принять все на проверке</button>
+      <button class="btn ghost" id="approveAll">✔ Принять все непросмотренные</button>
     </div><p class="muted" id="cnt"></p><div id="list" class="wlist"></div>`;
   $('#fs').value = f.status;
 
@@ -916,7 +916,7 @@ function adminWorks({ pass, st, el, reload }) {
   $('#approveAll').onclick = async () => {
     const ids = st.works.filter((w) => w.status === 'pending').map((w) => w.id);
     if (!ids.length) return toast('Нет работ на проверке');
-    if (!confirm(`Принять все работы на проверке (${ids.length})?`)) return;
+    if (!confirm(`Принять все непросмотренные работы (${ids.length})?`)) return;
     try { await api.adminSetStatus(pass, ids, 'approved'); toast('Готово'); reload(); } catch (e) { showErr(e); }
   };
   $('#list').onclick = async (e) => {
@@ -987,7 +987,7 @@ function adminImport({ pass, st, el }) {
         <code>номер; автор; возраст; группа; номинация; название; описание; контакт</code>.
         Группа — одна из: ${st.groups.map((g) => `<b>${esc(g)}</b>`).join(', ') || '—'}. Новые номинации создадутся сами.
         <a href="#" id="tpl">Скачать образец таблицы</a></li>
-      <li>Выберите файлы ниже и нажмите «Загрузить». Работы сразу получат статус «Принята».</li>
+      <li>Выберите файлы ниже и нажмите «Загрузить». Работы получат статус «Не просмотрена»: затем примите или отклоните их во вкладке «Работы».</li>
     </ol>
     <label>Таблица CSV (необязательно)<input type="file" id="csv" accept=".csv,.txt,text/csv"></label>
     <label>Фотографии (можно выбрать сразу все)<input type="file" id="pics" accept="image/*" multiple></label>
@@ -1139,7 +1139,7 @@ function adminImport({ pass, st, el }) {
         for (const f of p.files.slice(0, 2)) urls.push(await api.uploadPhoto(f));
         const id = await api.adminSaveWork(pass, { author: p.row.author || `Участник №${p.num}`, age: p.row.age, contact: p.row.contact,
           age_group: p.row.group, title: p.row.title, description: p.row.description, photo1: urls[0], photo2: urls[1] || null,
-          status: 'approved', nominations: ids });
+          status: 'pending', nominations: ids });
         ok++;
         log.textContent += `✔ №${p.num} → работа №${id}\n`;
       } catch (e) {
