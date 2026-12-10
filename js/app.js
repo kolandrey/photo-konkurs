@@ -1,4 +1,4 @@
-import { api, isDemo, aggregate } from './api.js?v=20261209r';
+import { api, isDemo, aggregate } from './api.js?v=20261210a';
 
 // ============================================================ утилиты
 const $ = (s, r = document) => r.querySelector(s);
@@ -190,14 +190,14 @@ window.addEventListener('hashchange', () => { window.scrollTo(0, 0); route(); })
 const PARTNERS_HTML = `<section class="partners">
   <div class="partners-title"><span>Проект создан при поддержке</span></div>
   <div class="partners-row">
-    <figure class="partner"><img src="img/pletnevo.webp" alt="Усадьба Плетнёво" loading="lazy">
-      <figcaption><b>Усадьба Плетнёво</b><span>фермерское хозяйство</span></figcaption></figure>
+    <a class="partner" href="https://www.pletenevo.ru" target="_blank" rel="noopener" title="Сайт усадьбы Плетнёво"><img src="img/pletnevo.webp" alt="Усадьба Плетнёво" loading="lazy">
+      <span class="pcap"><b>Усадьба Плетнёво</b><span>фермерское хозяйство</span></span></a>
     <div class="partners-amp">✦</div>
-    <figure class="partner"><img src="img/troitsa.webp?v=20261209r" alt="Троицкий храм в Троице" loading="lazy">
-      <figcaption><b>Троицкий храм</b><span>село Троица</span></figcaption></figure>
+    <div class="partner"><img src="img/troitsa.webp?v=20261210a" alt="Троицкий храм в Троице" loading="lazy">
+      <span class="pcap"><b>Троицкий храм</b><span>село Троица</span></span></div>
     <div class="partners-amp">✦</div>
-    <figure class="partner"><img src="img/dk.webp?v=20261209r" alt="Троицкий Дом культуры" loading="lazy">
-      <figcaption><b>Троицкий Дом культуры</b><span>село Троица</span></figcaption></figure>
+    <div class="partner"><img src="img/dk.webp?v=20261210a" alt="Троицкий Дом культуры" loading="lazy">
+      <span class="pcap"><b>Троицкий Дом культуры</b><span>село Троица</span></span></div>
   </div></section>`;
 async function pageHome() {
   loading();
