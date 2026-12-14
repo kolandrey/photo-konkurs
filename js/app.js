@@ -1,4 +1,4 @@
-import { api, isDemo, aggregate } from './api.js?v=20261212a';
+import { api, isDemo, aggregate } from './api.js?v=20261214a';
 
 // ============================================================ утилиты
 const $ = (s, r = document) => r.querySelector(s);
@@ -193,10 +193,10 @@ const PARTNERS_HTML = `<section class="partners">
     <a class="partner" href="https://www.pletenevo.ru" target="_blank" rel="noopener" title="Сайт усадьбы Плетнёво"><img src="img/pletnevo.webp" alt="Усадьба Плетнёво" loading="lazy">
       <span class="pcap"><b>Усадьба Плетнёво</b><span>фермерское хозяйство</span></span></a>
     <div class="partners-amp">✦</div>
-    <a class="partner" href="https://troickiy76.cerkov.ru/letopis/" target="_blank" rel="noopener" title="Сайт Троицкого храма"><img src="img/troitsa.webp?v=20261212a" alt="Троицкий храм в Троице" loading="lazy">
+    <a class="partner" href="https://troickiy76.cerkov.ru/letopis/" target="_blank" rel="noopener" title="Сайт Троицкого храма"><img src="img/troitsa.webp?v=20261214a" alt="Троицкий храм в Троице" loading="lazy">
       <span class="pcap"><b>Троицкий храм</b><span>село Троица</span></span></a>
     <div class="partners-amp">✦</div>
-    <div class="partner"><img src="img/dk.webp?v=20261212a" alt="Троицкий Дом культуры" loading="lazy">
+    <div class="partner"><img src="img/dk.webp?v=20261214a" alt="Троицкий Дом культуры" loading="lazy">
       <span class="pcap"><b>Троицкий Дом культуры</b><span>село Троица</span></span></div>
   </div></section>`;
 async function pageHome() {
@@ -379,8 +379,11 @@ function workFormHtml(w, noms, groups, { admin = false } = {}) {
       ${noms.map((n) => `<label class="check"><input type="radio" name="nom" value="${n.id}" ${w.nominations.includes(n.id) ? 'checked' : ''} ${admin ? '' : 'required'}>
         ${esc(n.title)}${n.description ? ` <small class="muted">— ${esc(n.description)}</small>` : ''}</label>`).join('')}
     </fieldset>` : ''}
-    <label>Контакт для связи (телефон или e-mail) ${admin ? '' : '*'}<input name="contact" maxlength="300" value="${esc(w.contact)}" ${admin ? '' : 'required'}>
-      <small class="muted">Виден только организаторам</small></label>
+    ${admin ? `<label>Контакт для связи (телефон, e-mail)<input name="contact" maxlength="300" value="${esc(w.contact)}"></label>`
+    : `<label>Электронная почта *<input name="email" type="email" maxlength="150" autocomplete="email" required placeholder="name@mail.ru">
+      <small class="muted">Обязательно. Для детей — почта родителя. Видна только организаторам</small></label>
+    <label>Телефон<input name="phone" type="tel" maxlength="40" autocomplete="tel">
+      <small class="muted">По желанию. Виден только организаторам</small></label>`}
     <label>Название работы ${admin ? '' : '*'}<input name="title" maxlength="300" value="${esc(w.title)}" ${admin ? '' : 'required'}></label>
     <label>Описание ${admin ? '' : '*'}<textarea name="description" rows="4" maxlength="5000" ${admin ? '' : 'required'}>${esc(w.description)}</textarea></label>
     <div class="row2 photos-pick">${photo(1, w.photo1, true)}${photo(2, w.photo2, false)}</div>
@@ -487,7 +490,8 @@ async function readWorkForm(form, existing = {}, { requireNom = false } = {}) {
   if (fd.get('author').trim().split(/\s+/).length < 2) throw new Error('Укажите имя и фамилию автора');
   if (requireNom && $$('input[name=nom]', form).length && !noms.length) throw new Error('Выберите номинацию');
   if (form.agree_rules) { // форма участника
-    if (!fd.get('contact').trim()) throw new Error('Укажите контакт для связи');
+    const email = (fd.get('email') || '').trim();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) throw new Error('Укажите электронную почту (например, name@mail.ru)');
     if (!fd.get('title').trim()) throw new Error('Укажите название работы');
     if (!fd.get('description').trim()) throw new Error('Добавьте описание работы');
     if (!form.agree_rules.checked || !form.agree_pd.checked)
@@ -520,7 +524,7 @@ async function readWorkForm(form, existing = {}, { requireNom = false } = {}) {
     if (!urls[0] && urls[1]) { urls[0] = urls[1]; urls[1] = null; }
     return {
       ...existing,
-      author: fd.get('author').trim().replace(/\s+/g, ' '), age: fd.get('age').trim(), contact: fd.get('contact').trim(),
+      author: fd.get('author').trim().replace(/\s+/g, ' '), age: fd.get('age').trim(), contact: fd.has('email') ? [fd.get('email').trim(), (fd.get('phone') || '').trim()].filter(Boolean).join(', ') : (fd.get('contact') || '').trim(),
       title: fd.get('title').trim(), description: fd.get('description').trim(), age_group: (fd.get('age_group') ?? existing.age_group ?? '').trim(),
       nominations: noms, photo1: urls[0], photo2: urls[1],
       status: fd.get('status') || existing.status,
