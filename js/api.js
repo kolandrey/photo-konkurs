@@ -83,7 +83,7 @@ function demoApi() {
       settings: { title: 'Фотоконкурс (демо)', intro: 'Это демонстрационная версия: всё, что вы здесь делаете, хранится только в вашем браузере.',
         submissions_open: true, voting_open: true, gallery_open: true, results_public: false, live_public: true,
         blind_judging: true, max_score: 10, round: 1, round_date: null, time_limit: false, vote_from: 8, vote_to: 20,
-        pass1: 1, pass2: 0, jury_see_others: true, age_groups: groups.join('\n') },
+        pass1: 0, pass2: 0, jury_see_others: true, age_groups: groups.join('\n') },
       password: 'admin',
       nominations: [
         { id: 1, title: 'Город и село', description: '', sort: 1 },
@@ -227,8 +227,8 @@ function demoApi() {
           t = threshold(r);
           approved().filter((w) => w.reached === r && !w.dq).forEach((w) => {
             const vs = db.votes.filter((v) => v.work_id === w.id && v.round === r);
-            const yes = vs.filter((v) => v.value === 1).length, no = vs.filter((v) => v.value === 0).length;
-            if (r === 1 ? yes + no > 0 && yes >= no : yes >= t) { w.reached = r + 1; moved++; }
+            const yes = vs.filter((v) => v.value === 1).length;
+            if (yes >= t) { w.reached = r + 1; moved++; }
           });
         }
         Object.assign(s, { round: r + 1, voting_open: false, round_date: null });
@@ -340,18 +340,19 @@ export function moscowNow() {
   return { date: `${p.year}-${p.month}-${p.day}`, hour: Number(p.hour) };
 }
 
-// Сводка голосов: [{work_id, round, votes, avg, views}]
+// Сводка голосов: [{work_id, round, votes, avg, views, no, scores}]; scores — все оценки финала (без имён жюри)
 export function aggregate(votes) {
   const m = new Map();
   for (const v of votes) {
     const k = v.work_id + ':' + v.round;
-    const a = m.get(k) || { work_id: v.work_id, round: v.round, votes: 0, sum: 0, views: 0, no: 0 };
+    const a = m.get(k) || { work_id: v.work_id, round: v.round, votes: 0, sum: 0, views: 0, no: 0, scores: [] };
     a.views++;
     if (v.value === 0) a.no++; // 1 тур: «не проходит»
-    else if (v.value != null) { a.votes++; a.sum += v.value; }
+    else if (v.value != null) { a.votes++; a.sum += v.value; if (v.round === 3) a.scores.push(v.value); }
     m.set(k, a);
   }
-  return [...m.values()].map(({ sum, ...a }) => ({ ...a, avg: a.votes ? Math.round((sum / a.votes) * 100) / 100 : null }));
+  return [...m.values()].map(({ sum, scores, ...a }) => ({ ...a, avg: a.votes ? Math.round((sum / a.votes) * 100) / 100 : null,
+    ...(a.round === 3 ? { scores: scores.sort((x, y) => y - x) } : {}) }));
 }
 
 // Уменьшает фотографию перед загрузкой (экономит место и ускоряет показ).

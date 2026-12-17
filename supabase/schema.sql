@@ -31,7 +31,7 @@ alter table settings add column if not exists round_date  date;                 
 alter table settings add column if not exists time_limit  boolean not null default true;  -- голосовать только в часы ниже
 alter table settings add column if not exists vote_from   int     not null default 8;     -- с (час, МСК)
 alter table settings add column if not exists vote_to     int     not null default 20;    -- до (час, МСК)
-alter table settings add column if not exists pass1       int     not null default 1;     -- голосов «1» для выхода во 2 тур (0 = большинство жюри)
+alter table settings add column if not exists pass1       int     not null default 0;     -- «проходит» для выхода во 2 тур (0 = большинство жюри)
 alter table settings add column if not exists pass2       int     not null default 0;     -- голосов «1» для выхода в финал (0 = большинство жюри)
 alter table settings add column if not exists live_public boolean not null default false; -- открыта страница «Ход голосования»
 alter table settings add column if not exists jury_see_others boolean not null default true; -- жюри видит голоса друг друга
@@ -211,13 +211,14 @@ returns json language sql stable security definer set search_path = public as $$
   where (p_all or w.status = 'approved') and w.reached >= p_min_reached;
 $$;
 
--- Сводка голосов: [{work_id, round, votes, avg, views}]
+-- Сводка голосов: [{work_id, round, votes, avg, views, no, scores}]; scores — оценки финала без имён жюри
 create or replace function _stats_json() returns json
 language sql stable security definer set search_path = public as $$
   select coalesce(json_agg(x), '[]'::json) from (
     select v.work_id, v.round, count(nullif(v.value, 0))::int as votes,
            round(avg(nullif(v.value, 0))::numeric, 2) as avg, count(*)::int as views,
-           count(*) filter (where v.value = 0)::int as no
+           count(*) filter (where v.value = 0)::int as no,
+           case when v.round = 3 then coalesce(json_agg(v.value order by v.value desc) filter (where v.value > 0), '[]'::json) end as scores
     from votes v join works w on w.id = v.work_id
     where w.status = 'approved'
     group by v.work_id, v.round) x;
@@ -445,11 +446,8 @@ begin
       t := _threshold(s, r);
       update works w set reached = r + 1
       where w.status = 'approved' and not w.dq and w.reached = r
-        and (case when r = 1
-             -- 1 тур: выбывает, если «не проходит» больше, чем «проходит» (и если решений нет вовсе)
-             then (select count(*) filter (where v.value = 1) >= count(*) filter (where v.value = 0)
-                      and count(v.value) > 0 from votes v where v.work_id = w.id and v.round = 1)
-             else (select count(*) filter (where v.value = 1) from votes v where v.work_id = w.id and v.round = r) >= t end);
+        -- 1 тур: «проходит» (value = 1) не меньше порога; 2 тур: «1» не меньше порога
+        and (select count(*) filter (where v.value = 1) from votes v where v.work_id = w.id and v.round = r) >= t;
       get diagnostics moved = row_count;
     end if;
     update settings set round = r + 1, voting_open = false, round_date = null where id = 1;

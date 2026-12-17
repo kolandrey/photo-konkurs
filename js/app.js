@@ -1,4 +1,4 @@
-import { api, isDemo, aggregate } from './api.js?v=20261214a';
+import { api, isDemo, aggregate } from './api.js?v=20261217a';
 
 // ============================================================ утилиты
 const $ = (s, r = document) => r.querySelector(s);
@@ -96,22 +96,15 @@ const roundTitle = (r) => r <= 0 ? 'Голосование ещё не нача�
 const roundShort = (r) => (r === 3 ? 'финал' : r + ' тур');
 const thresholdOf = (s, jurors, r) => { const v = r === 1 ? s.pass1 : s.pass2; return v > 0 ? v : Math.floor(jurors / 2) + 1; };
 
-// Категории «номинация · группа»: [{key, title, works}]
+// Категории = возрастные группы; номинации внутри группы оцениваются вместе: [{key, title, works}]
 function categories(noms, groups, works) {
-  const out = [];
   const known = (w) => groups.includes(w.age_group || '');
-  const gs = [...groups];
-  if (works.some((w) => !known(w))) gs.push(null);
-  const inGroup = (w, g) => (g === null ? !known(w) : w.age_group === g);
-  const add = (nom, g, list) => {
-    if (!list.length) return;
-    const nt = nom ? nom.title : 'Без номинации';
-    out.push({ key: `${nom ? nom.id : 0}|${g ?? '*'}`, title: g === null ? (groups.length ? `${nt} · без группы` : nt) : `${nt} · ${g}`, works: list });
-  };
-  for (const n of noms) for (const g of gs) add(n, g, works.filter((w) => w.nominations.includes(n.id) && inGroup(w, g)));
-  for (const g of gs) add(null, g, works.filter((w) => !w.nominations.length && inGroup(w, g)));
-  return out;
+  const out = groups.map((g) => ({ key: g, title: g, works: works.filter((w) => w.age_group === g) }));
+  const rest = works.filter((w) => !known(w));
+  if (rest.length) out.push({ key: '*', title: groups.length ? 'Без возрастной группы' : 'Все работы', works: rest });
+  return out.filter((c) => c.works.length);
 }
+const nomTitles = (w, noms) => noms.filter((n) => w.nominations.includes(n.id)).map((n) => n.title).join(', ');
 
 const statMap = (stats) => new Map((stats || []).map((x) => [x.work_id + ':' + x.round, x]));
 const statOf = (m, w, r) => m.get(w.id + ':' + r) || { votes: 0, avg: null, views: 0, no: 0 };
@@ -128,14 +121,49 @@ function stage(w, R) {
 }
 const stageHtml = (w, R) => { const g = stage(w, R); return g ? `<span class="stage ${g.in ? '' : 'out'} ${g.dq ? 'dq' : ''}">${g.text}</span>` : ''; };
 
-// Места в финале внутри категории: [{w, avg, votes, place}]
-function finalPlaces(list, sm) {
-  const rows = list.filter((w) => w.reached >= 3 && !w.dq).map((w) => ({ w, ...statOf(sm, w, 3) }));
-  rows.sort((a, b) => (b.avg ?? -1) - (a.avg ?? -1) || b.votes - a.votes || a.w.id - b.w.id);
-  let place = 0, prev;
-  rows.forEach((r, i) => { if (r.avg !== prev) place = i + 1; prev = r.avg; r.place = r.avg == null ? null : place; });
+// ---- Итоги финала
+// Призовые места: 1, 2, 3 — по одному в категории; место дают при итоге не ниже MIN_PRIZE баллов.
+const MIN_PRIZE = 6;
+const r2 = (v) => Math.round(v * 100) / 100;
+const authorKey = (a) => (a || '').toLowerCase().replace(/ё/g, 'е').replace(/[^a-zа-я0-9]+/g, ' ').trim();
+// Итог работы: среднее без одной самой высокой и одной самой низкой оценки (если оценок 3 и больше).
+function finalScore(x, max) {
+  const sc = (x.scores || []).slice().sort((a, b) => b - a);
+  if (!sc.length) return { score: x.avg ?? null, full: x.avg ?? null, n10: 0, n9: 0 }; // старая сводка без оценок
+  const t = sc.length >= 3 ? sc.slice(1, -1) : sc;
+  const sum = (a) => a.reduce((s, v) => s + v, 0);
+  return { score: r2(sum(t) / t.length), full: r2(sum(sc) / sc.length),
+    n10: sc.filter((v) => v === max).length, n9: sc.filter((v) => v === max - 1).length };
+}
+// Порядок в финале: итог → среднее по всем оценкам → больше высших баллов («10»), потом «9».
+const finalCmp = (a, b) => (b.score ?? -1) - (a.score ?? -1) || (b.full ?? -1) - (a.full ?? -1) || b.n10 - a.n10 || b.n9 - a.n9;
+// Места в финале внутри категории: [{w, avg, votes, score, full, rank, place, note, chair}]
+// place — призовое место (1–3) или null. Одному автору — не больше одного места в категории:
+// его следующая работа места не получает, оно переходит дальше. chair — полное равенство, решает председатель жюри.
+function finalPlaces(list, sm, max = 10) {
+  const rows = list.filter((w) => w.reached >= 3 && !w.dq).map((w) => { const x = statOf(sm, w, 3); return { w, ...x, ...finalScore(x, max) }; });
+  rows.sort((a, b) => finalCmp(a, b) || a.w.id - b.w.id);
+  const seen = new Set();
+  let next = 1;
+  rows.forEach((r, i) => {
+    r.rank = r.score == null ? null : i + 1;
+    r.place = null;
+    if (r.score == null || next > 3) return;
+    const k = authorKey(r.w.author);
+    if (k && seen.has(k)) { r.note = 'у автора уже есть место'; return; }
+    if (r.score < MIN_PRIZE) { r.note = `итог ниже ${MIN_PRIZE}`; return; }
+    r.place = next++; seen.add(k);
+  });
+  // полное равенство, которое касается призового места
+  rows.forEach((r, i) => {
+    if (r.score == null) return;
+    const grp = rows.filter((x) => x.score != null && !finalCmp(x, r));
+    r.chair = grp.length > 1 && grp.some((x) => x.place);
+  });
   return rows;
 }
+const FINAL_RULE = (max) => `В финале жюри ставит баллы от 1 до ${max}. Итог — среднее без самой высокой и самой низкой оценки. В каждой категории 1, 2 и 3 место; место дают при итоге не ниже ${MIN_PRIZE}; одному автору — не больше одного места.`;
+const fmt = (v) => (v == null ? '—' : String(v).replace('.', ','));
 
 const workName = (w) => w.title ? `«${w.title}»` : `Работа №${w.id}`;
 // Имя автора для сравнения: регистр, «ё», лишние знаки и порядок слов не важны («Мария Иванова» = «иванова мария»)
@@ -193,10 +221,10 @@ const PARTNERS_HTML = `<section class="partners">
     <a class="partner" href="https://www.pletenevo.ru" target="_blank" rel="noopener" title="Сайт усадьбы Плетнёво"><img src="img/pletnevo.webp" alt="Усадьба Плетнёво" loading="lazy">
       <span class="pcap"><b>Усадьба Плетнёво</b><span>фермерское хозяйство</span></span></a>
     <div class="partners-amp">✦</div>
-    <a class="partner" href="https://troickiy76.cerkov.ru/letopis/" target="_blank" rel="noopener" title="Сайт Троицкого храма"><img src="img/troitsa.webp?v=20261214a" alt="Троицкий храм в Троице" loading="lazy">
+    <a class="partner" href="https://troickiy76.cerkov.ru/letopis/" target="_blank" rel="noopener" title="Сайт Троицкого храма"><img src="img/troitsa.webp?v=20261217a" alt="Троицкий храм в Троице" loading="lazy">
       <span class="pcap"><b>Троицкий храм</b><span>село Троица</span></span></a>
     <div class="partners-amp">✦</div>
-    <div class="partner"><img src="img/dk.webp?v=20261214a" alt="Троицкий Дом культуры" loading="lazy">
+    <div class="partner"><img src="img/dk.webp?v=20261217a" alt="Троицкий Дом культуры" loading="lazy">
       <span class="pcap"><b>Троицкий Дом культуры</b><span>село Троица</span></span></div>
   </div></section>`;
 async function pageHome() {
@@ -214,10 +242,10 @@ async function pageHome() {
     const sm = statMap(st.stats);
     const cats = categories(st.nominations, groups, st.works);
     body += `<h2>Итоги конкурса</h2>` + cats.map((c) => {
-      const top = finalPlaces(c.works, sm).filter((r) => r.place && r.place <= 3);
+      const top = finalPlaces(c.works, sm, s.max_score).filter((r) => r.place);
       return `<section class="card"><h3>${esc(c.title)}</h3><div class="podium">${top.map((r) => `
         <div class="pod" data-work="${r.w.id}"><img loading="lazy" src="${esc(r.w.photo1)}" alt="">
-          <div><b>${medal(r.place)} ${r.place} место</b><br>${esc(workName(r.w))}<br>
+          <div><b>${medal(r.place)} ${r.place} место</b> <span class="muted small">итог ${fmt(r.score)}</span><br>${esc(workName(r.w))}<br>
           <span class="muted">${esc(r.w.author)}${r.w.age ? ', ' + esc(r.w.age) : ''}</span></div></div>`).join('') || '<p class="muted">Нет оценок финала.</p>'}
         </div></section>`;
     }).join('');
@@ -303,8 +331,8 @@ async function pageLive(embed) {
       ? `<span class="dot"></span><b>${roundTitle(R)}</b> — жюри голосует прямо сейчас`
       : `<b>${roundTitle(R)}</b>${st.vote_block && R >= 1 && R <= 3 ? ' · ' + esc(st.vote_block) : ''}`;
     $('#lrule', main).textContent = R >= 1 && R <= 2
-      ? (R === 1 ? 'Работа выбывает, если «не проходит» больше, чем «проходит».' : `Чтобы пройти дальше, работе нужно голосов «1»: ${thresholdOf(s, st.jurors_count, R)} (всего в жюри: ${st.jurors_count}).`)
-      : R === 3 ? `В финале жюри ставит баллы от 1 до ${s.max_score}. Места — по среднему баллу.` : '';
+      ? `Чтобы пройти дальше, работе нужно ${R === 1 ? '«проходит»' : 'голосов «1»'}: ${thresholdOf(s, st.jurors_count, R)} (всего в жюри: ${st.jurors_count}).`
+      : R >= 3 ? FINAL_RULE(s.max_score) : '';
     $('#lupd', main).textContent = 'Обновлено ' + new Date().toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
     $('#lcats', main).innerHTML = cats.map((c) => {
       const inCnt = R >= 1 ? c.works.filter((w) => stage(w, R)?.in).length : c.works.length;
@@ -315,12 +343,14 @@ async function pageLive(embed) {
     $('#lcats', main).style.display = ws.length ? 'none' : '';
     $('#lfound', main).textContent = ws.length ? (c.works.length ? `Найдено работ: ${c.works.length}` : 'Ничего не найдено. Проверьте написание имени и фамилии.') : '';
     if (!c) { $('#lgrid', main).innerHTML = ''; $('#lsum', main).textContent = ''; return; }
-    const places = new Map(cats.flatMap((x) => finalPlaces(x.works, sm)).map((r) => [r.w.id, r.place]));
+    const fin = new Map(cats.flatMap((x) => finalPlaces(x.works, sm, s.max_score)).map((r) => [r.w.id, r]));
+    const places = new Map([...fin].map(([id, r]) => [id, r.place]));
     const cr = Math.min(Math.max(R, 1), 3);
     const key = (w) => {
       const g = stage(w, R);
-      const st3 = statOf(sm, w, 3), stc = statOf(sm, w, Math.min(w.reached, cr));
-      return [g?.in ? 0 : 1, -w.reached, -(R >= 3 ? (st3.avg ?? -1) : stc.votes), w.id];
+      const stc = statOf(sm, w, Math.min(w.reached, cr));
+      const f = fin.get(w.id);
+      return [g?.in ? 0 : 1, -w.reached, f?.place ?? 9, -(R >= 3 ? (f?.score ?? -1) : stc.votes), -(f?.full ?? -1), w.id];
     };
     const list = [...c.works].sort((a, b) => { const x = key(a), y = key(b); for (let i = 0; i < x.length; i++) if (x[i] !== y[i]) return x[i] - y[i]; return 0; });
     const inCnt = list.filter((w) => stage(w, R)?.in).length;
@@ -331,11 +361,11 @@ async function pageLive(embed) {
       const rounds = [];
       for (let r = 1; r <= Math.min(cr, w.reached); r++) {
         const x = statOf(sm, w, r);
-        rounds.push(r === 1 ? `<span>1 тур: ✔ <b>${x.votes}</b> · ✖ ${x.no || 0}</span>` : r < 3 ? `<span>${r} тур: <b>${x.votes}</b> × «1»</span>` : `<span>финал: <b>${x.avg ?? '—'}</b>${x.votes ? ` (${x.votes} оц.)` : ''}</span>`);
+        rounds.push(r === 1 ? `<span>1 тур: ✔ <b>${x.votes}</b> · ✖ ${x.no || 0}</span>` : r < 3 ? `<span>${r} тур: <b>${x.votes}</b> × «1»</span>` : `<span>финал: <b>${fmt(fin.get(w.id)?.score)}</b>${x.votes ? ` (${x.votes} оц.)` : ''}</span>`);
       }
       const p = places.get(w.id);
       return `<div class="tile ${g && !g.in ? 'out' : ''}" data-work="${w.id}">
-        ${p && p <= 3 && R >= 3 ? `<span class="place">${medal(p)} ${p}</span>` : ''}
+        ${p && R >= 3 ? `<span class="place">${medal(p)} ${p}</span>` : ''}
         <img loading="lazy" src="${esc(w.photo1)}" alt="">
         <div class="tile-cap"><b>№${w.id} ${esc(w.title || '')}</b><span>${esc(w.author)}</span>
         ${R >= 1 ? `<div class="rounds">${rounds.join('')}</div>` : ''}<div>${stageLive(w, R)}</div></div></div>`;
@@ -608,7 +638,7 @@ async function pageJury(token) {
 
   const intro = R <= 0 ? 'Голосование ещё не началось. Можно заранее посмотреть работы.'
     : R >= 4 ? 'Голосование завершено. Спасибо за работу в жюри!'
-    : final ? `Финал: поставьте каждой работе балл от 1 до ${max}. Победители определятся по среднему баллу.`
+    : final ? `Финал: поставьте каждой работе балл от 1 до ${max}. Итог — среднее без самой высокой и самой низкой оценки.`
     : first ? '1 тур: по каждой работе нажмите «✔ Проходит во 2 тур» или «✖ Не проходит». Во 2 тур выходят работы, набравшие нужное число «проходит».'
     : `${r} тур: откройте каждую работу. Если она достойна следующего тура — нажмите «1». Просмотр засчитывается сам (как лайк под постом).`;
 
@@ -668,7 +698,7 @@ async function pageJury(token) {
       : first ? `<div class="pass-btns">
           <button class="one-btn ${cur?.value === 1 ? 'on' : ''}" id="pass" ${canVote ? '' : 'disabled'}>✔ Проходит во 2 тур</button>
           <button class="one-btn no ${cur?.value === 0 ? 'on' : ''}" id="nopass" ${canVote ? '' : 'disabled'}>✖ Не проходит</button></div>
-        <small class="muted">Повторное нажатие снимает выбор. Во 2 тур не пройдут работы, у которых «не проходит» больше, чем «проходит».</small>`
+        <small class="muted">Повторное нажатие снимает выбор. Во 2 тур пройдут работы, набравшие нужное число «проходит» (обычно — большинство жюри).</small>`
       : `<button class="one-btn ${cur?.value === 1 ? 'on' : ''}" id="one" ${canVote ? '' : 'disabled'}>
           ${cur?.value === 1 ? '✔ «1» — работа проходит дальше (нажмите, чтобы снять)' : '«1» — пропустить в следующий тур'}</button>`;
     pane.innerHTML = `<div class="card jury-card ${first && cur?.value === 0 ? 'no' : ''}">
@@ -1177,8 +1207,8 @@ function adminNoms({ pass, st, el, reload }) {
       <td></td><td><button class="btn small" data-a="save">＋ Добавить</button></td></tr>
     </tbody></table></div>
     <form class="card" id="gf"><h2>Возрастные группы</h2>
-      <p class="muted">Каждая работа относится к номинации и к группе. Голосование и места считаются отдельно в каждой паре
-        «номинация · группа». По одной группе на строку.</p>
+      <p class="muted">Каждая работа относится к номинации и к группе. Голосование и места считаются отдельно в каждой
+        возрастной группе (номинации внутри группы оцениваются вместе). По одной группе на строку.</p>
       <textarea name="g" rows="5">${esc(st.groups.join('\n'))}</textarea>
       <p class="muted small">${st.groups.map((g) => `${esc(g)}: ${gcount(g)}`).join(' · ')}</p>
       <button class="btn">Сохранить группы</button></form>`;
@@ -1263,13 +1293,13 @@ function adminRounds({ pass, st, el, reload }) {
     let tin = 0, tpass = 0;
     const rows = cats.map((c) => {
       const inR = c.works.filter((w) => w.reached >= R);
-      const pass = inR.filter((w) => { const x = statOf(sm, w, R); return R === 1 ? x.votes + (x.no || 0) > 0 && x.votes >= (x.no || 0) : x.votes >= T; }).length;
+      const pass = inR.filter((w) => { const x = statOf(sm, w, R); return x.votes >= T; }).length;
       tin += inR.length; tpass += pass;
       return `<tr><td>${esc(c.title)}</td><td>${inR.length}</td><td><b>${pass}</b></td><td>${inR.length - pass}</td></tr>`;
     }).join('');
     preview = `<div class="card"><h2>Если завершить ${R} тур сейчас</h2>
-      <p class="muted">${R === 1 ? 'Во 2 тур пройдут работы, у которых «проходит» не меньше, чем «не проходит». Работы, по которым никто не принял решения, выбудут.'
-        : `Дальше пройдут работы, у которых голосов «1» не меньше <b>${T}</b>.`}</p>
+      <p class="muted">Дальше пройдут работы, у которых ${R === 1 ? '«проходит»' : 'голосов «1»'} не меньше <b>${T}</b>.
+        Если в категории проходит слишком мало работ, во вкладке «Итоги» можно перевести работы дальше вручную.</p>
       <div class="scroll"><table class="tbl"><thead><tr><th>Категория</th><th>В туре</th><th>Пройдут</th><th>Выбудут</th></tr></thead>
       <tbody>${rows}<tr><td><b>Всего</b></td><td>${tin}</td><td><b>${tpass}</b></td><td>${tin - tpass}</td></tr></tbody></table></div></div>`;
   }
@@ -1287,12 +1317,16 @@ function adminRounds({ pass, st, el, reload }) {
       ? (st.vote_block ? ` · <span class="warn-text">${esc(st.vote_block)}</span>` : ' · <span class="ok-text"><span class="dot"></span>жюри может голосовать</span>') : ''}</p>
     <div class="round-box">${actions}</div>
     <details><summary>Как устроены туры</summary><ol class="steps">
-      <li><b>1 тур.</b> Жюри открывает каждую работу (просмотр отмечается сам, как лайк под постом) и ставит «1» тем, что достойны 2 тура.
-        Нажмите «Завершить 1 тур» — во 2 тур пройдут работы, набравшие нужное число «1», остальные выбудут.</li>
-      <li><b>2 тур.</b> То же самое, но только среди прошедших работ. После завершения лучшие выходят в финал.</li>
-      <li><b>Финал (3 тур).</b> Жюри ставит финалистам баллы от 1 до ${s.max_score}. Места в каждой категории — по среднему баллу.</li>
-      <li>Голосовать можно только когда тур открыт${s.time_limit ? ` и только с ${s.vote_from}:00 до ${s.vote_to}:00 по Москве` : ''}.
-        Каждая категория «номинация · группа» считается отдельно.</li>
+      <li><b>1 тур — отбор.</b> Каждый член жюри ставит работе «проходит» или «не проходит».
+        Нажмите «Завершить 1 тур» — во 2 тур пройдут работы, набравшие нужное число «проходит» (сейчас ${st.thresholds[1]}), остальные выбудут.</li>
+      <li><b>2 тур — полуфинал.</b> Жюри ставит «1» работам, достойным финала. В финал выходят работы, набравшие ${st.thresholds[2]} «1».</li>
+      <li><b>Финал (3 тур).</b> Жюри ставит финалистам баллы от 1 до ${s.max_score}. Итог — среднее без самой высокой и самой низкой оценки.
+        В каждой категории одно 1-е, одно 2-е и одно 3-е место; место дают при итоге не ниже ${MIN_PRIZE}.
+        Одному автору — не больше одного места в категории. При равном итоге выше тот, у кого больше среднее по всем оценкам,
+        потом — больше оценок «${s.max_score}», потом «${s.max_score - 1}»; если и это равно — решает председатель жюри.</li>
+      <li>Категории — возрастные группы; номинации «Город и село» и «Храмы» внутри группы оцениваются вместе.
+        Маленькую категорию можно сразу перевести в финал во вкладке «Итоги».</li>
+      <li>Голосовать можно только когда тур открыт${s.time_limit ? ` и только с ${s.vote_from}:00 до ${s.vote_to}:00 по Москве` : ''}.</li>
       <li>Ошиблись — «Вернуться к предыдущему туру»: голоса сохранятся, работы вернутся в прошлый тур.</li></ol></details></div>
     ${preview}
     <form class="card" id="rf"><h2>Правила и время</h2>
@@ -1303,7 +1337,8 @@ function adminRounds({ pass, st, el, reload }) {
       </div>
       <label class="check"><input type="checkbox" name="time_limit" ${s.time_limit ? 'checked' : ''}> Ограничивать время голосования этими часами (и датой, если указана)</label>
       <div class="kv">
-        <label class="muted">1 тур: работа выбывает, если «не проходит» больше, чем «проходит»<input type="hidden" name="pass1" value="${s.pass1}"></label>
+        <label>«Проходит» для выхода во 2 тур<input type="number" name="pass1" min="0" value="${s.pass1}">
+          <small class="muted">0 = больше половины жюри (сейчас ${st.thresholds[1]})</small></label>
         <label>Голосов «1» для выхода в финал<input type="number" name="pass2" min="0" value="${s.pass2}">
           <small class="muted">0 = больше половины жюри (сейчас ${st.thresholds[2]})</small></label>
         <label>Баллы в финале: от 1 до<input type="number" name="max_score" min="3" max="100" value="${s.max_score}"></label>
@@ -1315,7 +1350,7 @@ function adminRounds({ pass, st, el, reload }) {
     const a = b.dataset.r;
     if (a === 'close') {
       const msg = R < 3 ? `Завершить ${R} тур? Работы с ${T} и более голосами «1» перейдут в ${R === 2 ? 'финал' : '2 тур'}, остальные выбудут.`
-        : 'Завершить финал? Голосование закроется, места будут подсчитаны по среднему баллу.';
+        : 'Завершить финал? Голосование закроется, места будут подсчитаны (среднее без самой высокой и самой низкой оценки).';
       if (!confirm(msg)) return;
     }
     if (a === 'back' && !confirm('Вернуться к предыдущему туру? Голосование закроется, работы вернутся в прошлый тур (голоса сохранятся).')) return;
@@ -1356,43 +1391,52 @@ function adminResults({ pass, st, el, reload }) {
     .map((r) => { const c = voteOf(jid, w.id, r)?.comment;
       return `<span class="nowrap"><small class="muted">${r === 3 ? 'ф' : r + 'т'}</small> <b>${markOf(jid, w, r)}</b></span>${c ? `<br><i class="small muted">«${esc(c)}»</i>` : ''}`; }).join('<br>');
   const sorted = (c) => {
-    const places = new Map(finalPlaces(c.works, sm).map((r) => [r.w.id, r.place]));
-    return [...c.works].map((w) => ({ w, place: places.get(w.id) ?? null }))
-      .sort((a, b) => b.w.reached - a.w.reached || (a.place ?? 1e9) - (b.place ?? 1e9)
+    const fin = new Map(finalPlaces(c.works, sm, st.settings.max_score).map((r) => [r.w.id, r]));
+    return [...c.works].map((w) => { const f = fin.get(w.id); return { w, f, place: f?.place ?? null }; })
+      .sort((a, b) => b.w.reached - a.w.reached || (a.place ?? 1e9) - (b.place ?? 1e9) || (a.f?.rank ?? 1e9) - (b.f?.rank ?? 1e9)
         || statOf(sm, b.w, b.w.reached).votes - statOf(sm, a.w, a.w.reached).votes || a.w.id - b.w.id);
   };
   el.innerHTML = `<div class="toolbar"><button class="btn" id="csv">⬇ Скачать таблицу (Excel)</button>
-    <span class="muted">${roundTitle(R)}. Места — по среднему баллу финала. «Дошла до» можно поправить вручную.<br>
+    <span class="muted">${roundTitle(R)}. «Дошла до» можно поправить вручную.<br>${FINAL_RULE(st.settings.max_score)}<br>
       В колонках жюри: <b>1т</b> — 1 тур (✔ — проходит, ✖ — не проходит), <b>2т</b> — 2 тур («1» — поставил «1»); 👁 — открыл без решения, — — не открывал, <b>ф</b> — балл в финале.</span></div>
-    ${cats.map((c) => `<div class="card"><h2>${esc(c.title)} <span class="muted small">${c.works.length} работ</span></h2>
+    ${cats.map((c) => `<div class="card"><h2>${esc(c.title)} <span class="muted small">${c.works.length} работ</span>
+        ${R <= 2 && c.works.some((w) => w.reached < 3 && !w.dq) ? `<button class="btn ghost small" data-tofinal="${esc(c.key)}">⏩ Всю категорию — в финал</button>` : ''}</h2>
       <div class="scroll"><table class="tbl res"><thead><tr><th>Место</th><th></th><th>Работа</th><th>Дошла до</th>
-        <th>1 тур «1»</th><th>2 тур «1»</th><th>Финал, средний</th>
+        <th>1 тур ✔</th><th>2 тур «1»</th><th>Финал: итог<br><small class="muted">(среднее по всем)</small></th>
         ${jurors.map((j) => `<th class="small">${esc(j.name)}</th>`).join('')}</tr></thead><tbody>
-      ${sorted(c).map(({ w, place }) => {
+      ${sorted(c).map(({ w, f, place }) => {
         const s1 = statOf(sm, w, 1), s2 = statOf(sm, w, 2), s3 = statOf(sm, w, 3);
-        return `<tr class="${place && place <= 3 ? 'top' : ''}"><td>${place ? medal(place) + ' ' + place : '—'}</td>
+        return `<tr class="${place ? 'top' : ''}"><td>${place ? medal(place) + ' ' + place : '—'}${f?.note ? `<br><small class="muted">${f.note}</small>` : ''}${f?.chair ? '<br><small class="warn-text">⚖ равенство — решает председатель жюри</small>' : ''}</td>
         <td><img class="thumb" loading="lazy" src="${esc(w.photo1)}" data-zoom="${esc(w.photo1)}" alt=""></td>
-        <td><b>№${w.id} ${esc(w.title)}</b><br><span class="muted small">${esc(w.author)}${w.age ? ', ' + esc(w.age) : ''}</span>
+        <td><b>№${w.id} ${esc(w.title)}</b><br><span class="muted small">${esc(w.author)}${w.age ? ', ' + esc(w.age) : ''} · ${esc(nomTitles(w, st.nominations))}</span>
           <br>${stageHtml(w, R)}</td>
         <td><select data-reach="${w.id}" class="w60">${[1, 2, 3].map((x) => `<option value="${x}" ${w.reached === x ? 'selected' : ''}>${roundShort(x)}</option>`).join('')}</select></td>
         <td>${s1.votes} <span class="muted small">/ ${s1.views}👁</span></td>
         <td>${w.reached >= 2 ? `${s2.votes} <span class="muted small">/ ${s2.views}👁</span>` : ''}</td>
-        <td>${w.reached >= 3 ? `<b>${s3.avg ?? '—'}</b> <span class="muted small">(${s3.votes})</span>` : ''}</td>
+        <td>${w.reached >= 3 ? `<b>${fmt(f?.score)}</b> <span class="muted small">(${fmt(f?.full)}; оценок ${s3.votes})</span>` : ''}</td>
         ${jurors.map((j) => `<td>${jurorCell(j.id, w)}</td>`).join('')}</tr>`;
       }).join('')}
       </tbody></table></div></div>`).join('') || '<div class="card muted">Нет принятых работ.</div>'}`;
+  el.onclick = async (e) => {
+    const b = e.target.closest('[data-tofinal]'); if (!b) return;
+    const c = cats.find((x) => x.key === b.dataset.tofinal);
+    const ids = c.works.filter((w) => w.reached < 3 && !w.dq).map((w) => w.id);
+    if (!confirm(`Перевести в финал все работы категории «${c.title}» (${ids.length})?`)) return;
+    try { await api.adminSetReached(pass, ids, 3); toast('Работы переведены в финал'); reload(); } catch (er) { showErr(er); }
+  };
   el.onchange = async (e) => {
     const sel = e.target.closest('[data-reach]'); if (!sel) return;
     try { await api.adminSetReached(pass, [Number(sel.dataset.reach)], Number(sel.value)); toast('Сохранено'); reload(); }
     catch (er) { showErr(er); }
   };
   $('#csv').onclick = () => {
-    const out = [['Номинация · группа', 'Место', '№ работы', 'Название', 'Автор', 'Возраст', 'Группа', 'Контакт', 'Дошла до тура',
-      '«Проходит» в 1 туре', 'Голосов «1» во 2 туре', 'Средний балл финала', 'Оценок в финале', ...jurors.flatMap((j) => [`${j.name}: 1 тур`, `${j.name}: 2 тур`, `${j.name}: финал`])]];
-    cats.forEach((c) => sorted(c).forEach(({ w, place }) => {
+    const out = [['Категория', 'Место', 'Примечание', '№ работы', 'Название', 'Автор', 'Возраст', 'Номинация', 'Контакт', 'Дошла до тура',
+      '«Проходит» в 1 туре', 'Голосов «1» во 2 туре', 'Итог финала (без высшей и низшей)', 'Средний по всем оценкам', 'Оценок в финале', ...jurors.flatMap((j) => [`${j.name}: 1 тур`, `${j.name}: 2 тур`, `${j.name}: финал`])]];
+    cats.forEach((c) => sorted(c).forEach(({ w, f, place }) => {
       const s3 = statOf(sm, w, 3);
-      out.push([c.title, place ?? '', w.id, w.title, w.author, w.age, w.age_group, w.contact, w.reached,
-        statOf(sm, w, 1).votes, w.reached >= 2 ? statOf(sm, w, 2).votes : '', s3.avg == null ? '' : String(s3.avg).replace('.', ','),
+      out.push([c.title, place ?? '', [f?.note, f?.chair ? 'равенство — решает председатель' : ''].filter(Boolean).join('; '),
+        w.id, w.title, w.author, w.age, nomTitles(w, st.nominations), w.contact, w.reached,
+        statOf(sm, w, 1).votes, w.reached >= 2 ? statOf(sm, w, 2).votes : '', f?.score == null ? '' : fmt(f.score), f?.full == null ? '' : fmt(f.full),
         w.reached >= 3 ? s3.votes : '', ...jurors.flatMap((j) => [1, 2, 3].map((r) => String(markOf(j.id, w, r)).replace('👁', 'открыл').replace('—', 'не открыл').replace('✔', 'проходит').replace('✖', 'не проходит')))]);
     }));
     downloadCsv(`itogi-${new Date().toISOString().slice(0, 10)}.csv`, out);
