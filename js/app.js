@@ -1,10 +1,18 @@
-import { api, isDemo, aggregate } from './api.js?v=20261220c';
+import { api, isDemo, aggregate } from './api.js?v=20261221a';
 
 // ============================================================ утилиты
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const app = $('#app');
+// Уменьшенная копия фото (есть только у загруженных с 20.12 — «…-f.jpg» → «…-t.jpg»); у старых — само фото.
+const th = (u) => (u && /-f\.jpg$/.test(u) ? u.replace(/-f\.jpg$/, '-t.jpg') : u);
+const tsrc = (u) => `src="${esc(th(u))}" data-full="${esc(u)}"`;
+// если уменьшенной копии нет — показываем полное фото
+document.addEventListener('error', (e) => {
+  const t = e.target;
+  if (t.tagName === 'IMG' && t.dataset.full && t.getAttribute('src') !== t.dataset.full) t.src = t.dataset.full;
+}, true);
 const mem = {};
 const ss = { // sessionStorage, который не падает в «песочницах»
   get: (k) => { try { return sessionStorage.getItem(k); } catch { return mem[k] ?? null; } },
@@ -233,10 +241,10 @@ const PARTNERS_HTML = `<section class="partners">
     <a class="partner" href="https://www.pletenevo.ru" target="_blank" rel="noopener" title="Сайт усадьбы Плетнёво"><img src="img/pletnevo.webp" alt="Усадьба Плетнёво" loading="lazy">
       <span class="pcap"><b>Усадьба Плетнёво</b><span>фермерское хозяйство</span></span></a>
     <div class="partners-amp">✦</div>
-    <a class="partner" href="https://troickiy76.cerkov.ru/letopis/" target="_blank" rel="noopener" title="Сайт Троицкого храма"><img src="img/troitsa.webp?v=20261220c" alt="Троицкий храм в Троице" loading="lazy">
+    <a class="partner" href="https://troickiy76.cerkov.ru/letopis/" target="_blank" rel="noopener" title="Сайт Троицкого храма"><img src="img/troitsa.webp?v=20261221a" alt="Троицкий храм в Троице" loading="lazy">
       <span class="pcap"><b>Троицкий храм</b><span>село Троица</span></span></a>
     <div class="partners-amp">✦</div>
-    <div class="partner"><img src="img/dk.webp?v=20261220c" alt="Троицкий Дом культуры" loading="lazy">
+    <div class="partner"><img src="img/dk.webp?v=20261221a" alt="Троицкий Дом культуры" loading="lazy">
       <span class="pcap"><b>Троицкий Дом культуры</b><span>село Троица</span></span></div>
   </div></section>`;
 async function pageHome() {
@@ -257,7 +265,7 @@ async function pageHome() {
     body += `<h2>Итоги конкурса</h2>` + cats.map((c) => {
       const top = finalPlaces(c.works, sm, s.max_score).filter((r) => r.place);
       return `<section class="card"><h3>${esc(c.title)}</h3><div class="podium">${top.map((r) => `
-        <div class="pod" data-work="${r.w.id}"><img loading="lazy" src="${esc(r.w.photo1)}" alt="">
+        <div class="pod" data-work="${r.w.id}"><img loading="lazy" ${tsrc(r.w.photo1)} alt="">
           <div><b>${medal(r.place)} ${r.place} место</b> <span class="muted small">итог ${fmt(r.score)}</span><br>${esc(workName(r.w))}<br>
           <span class="muted">${esc(r.w.author)}${r.w.age ? ', ' + esc(r.w.age) : ''}</span></div></div>`).join('') || '<p class="muted">Нет оценок финала.</p>'}
         </div></section>`;
@@ -274,7 +282,7 @@ async function pageHome() {
   const drawGallery = (nid) => {
     const list = st.works.filter((w) => !nid || w.nominations.includes(nid));
     gal.innerHTML = list.map((w) => `<div class="tile" data-work="${w.id}">
-      <img loading="lazy" src="${esc(w.photo1)}" alt=""><div class="tile-cap"><b>${esc(workName(w))}</b>
+      <img loading="lazy" ${tsrc(w.photo1)} alt=""><div class="tile-cap"><b>${esc(workName(w))}</b>
       <span>${esc(w.author)}${w.age_group ? ' · ' + esc(w.age_group) : ''}</span></div></div>`).join('');
   };
   if (gal) {
@@ -379,7 +387,7 @@ async function pageLive(embed) {
       const p = places.get(w.id);
       return `<div class="tile ${g && !g.in ? 'out' : ''}" data-work="${w.id}">
         ${p && R >= 3 ? `<span class="place">${medal(p)} ${p}</span>` : ''}
-        <img loading="lazy" src="${esc(w.photo1)}" alt="">
+        <img loading="lazy" ${tsrc(w.photo1)} alt="">
         <div class="tile-cap"><b>№${w.id} ${esc(w.title || '')}</b><span>${esc(w.author)}</span>
         ${R >= 1 ? `<div class="rounds">${rounds.join('')}</div>` : ''}<div>${stageLive(w, R)}</div></div></div>`;
     }).join('');
@@ -696,7 +704,7 @@ async function pageJury(token) {
       pane.innerHTML = `<div class="grid">${list.map((w, i) => {
         const v = my.get(w.id);
         const badge = final ? (v?.value ?? '—') : v ? markText(v, r) : '—';
-        return `<div class="tile ${isDone(w) ? 'scored' : ''} ${first && v?.value === 0 ? 'no' : ''}" data-i="${i}"><img loading="lazy" src="${esc(w.photo1)}" alt="">
+        return `<div class="tile ${isDone(w) ? 'scored' : ''} ${first && v?.value === 0 ? 'no' : ''}" data-i="${i}"><img loading="lazy" ${tsrc(w.photo1)} alt="">
           <span class="badge">${badge}</span>${!final && others.jurors.length && onesOf(w.id) ? `<span class="badge left" title="«1» от других членов жюри">+${onesOf(w.id)}</span>` : ''}
           <div class="tile-cap"><b>№${w.id} ${esc(w.title || '')}</b></div></div>`;
       }).join('')}</div>`;
@@ -953,8 +961,8 @@ function adminWorks({ pass, st, el, reload }) {
       && (!q || `${w.id} ${w.author} ${w.title} ${w.contact}`.toLowerCase().includes(q)));
     $('#cnt').textContent = `Показано работ: ${list.length} из ${st.works.length}`;
     $('#list').innerHTML = list.map((w) => `<div class="wrow st-${w.status} ${w.incomplete ? 'incomplete' : ''} ${w.dq ? 'is-dq' : ''}" data-id="${w.id}">
-      <img loading="lazy" src="${esc(w.photo1)}" data-zoom="${esc(w.photo1)}" alt="">
-      ${w.photo2 ? `<img loading="lazy" src="${esc(w.photo2)}" data-zoom="${esc(w.photo2)}" alt="">` : '<span class="noimg">нет 2-го фото</span>'}
+      <img loading="lazy" ${tsrc(w.photo1)} data-zoom="${esc(w.photo1)}" alt="">
+      ${w.photo2 ? `<img loading="lazy" ${tsrc(w.photo2)} data-zoom="${esc(w.photo2)}" alt="">` : '<span class="noimg">нет 2-го фото</span>'}
       <div class="winfo"><b>№${w.id} ${esc(w.author)}${w.title ? ` <span class="muted">«${esc(w.title)}»</span>` : ''}</b>
         <span>${w.age ? esc(w.age) : ''}${w.contact ? (w.age ? ' · ' : '') + esc(w.contact) : ''}</span>
         <span>${w.nominations.map((n) => `<span class="tag">${esc(nomTitle(n))}</span>`).join(' ') || '<span class="tag warn">нет номинации</span>'}
@@ -1015,7 +1023,7 @@ function adminWorks({ pass, st, el, reload }) {
     const hint = () => {
       const ds = dupsNow();
       $('.dup-hint', form).innerHTML = ds.length ? `<span class="error">⚠ Этот автор уже есть: ${ds.map((d) =>
-        `<span class="dup"><img src="${esc(d.photo1)}" data-zoom="${esc(d.photo1)}" alt="">№${d.id}</span>`).join(' ')}</span>` : '';
+        `<span class="dup"><img ${tsrc(d.photo1)} data-zoom="${esc(d.photo1)}" alt="">№${d.id}</span>`).join(' ')}</span>` : '';
     };
     form.author.addEventListener('input', hint);
     hint();
@@ -1435,7 +1443,7 @@ function adminResults({ pass, st, el, reload }) {
       ${sorted(c).map(({ w, f, place }) => {
         const s1 = statOf(sm, w, 1), s2 = statOf(sm, w, 2), s3 = statOf(sm, w, 3);
         return `<tr class="${place ? 'top' : ''}"><td>${place ? medal(place) + ' ' + place : '—'}${f?.note ? `<br><small class="muted">${f.note}</small>` : ''}${f?.chair ? '<br><small class="warn-text">⚖ равенство — решает председатель жюри</small>' : ''}</td>
-        <td><img class="thumb" loading="lazy" src="${esc(w.photo1)}" data-zoom="${esc(w.photo1)}" alt=""></td>
+        <td><img class="thumb" loading="lazy" ${tsrc(w.photo1)} data-zoom="${esc(w.photo1)}" alt=""></td>
         <td><b>№${w.id} ${esc(w.title)}</b><br><span class="muted small">${esc(w.author)}${w.age ? ', ' + esc(w.age) : ''} · ${esc(nomTitles(w, st.nominations))}</span>
           <br>${stageHtml(w, R)}</td>
         <td><select data-reach="${w.id}" class="w60">${[1, 2, 3].map((x) => `<option value="${x}" ${w.reached === x ? 'selected' : ''}>${roundShort(x)}</option>`).join('')}</select></td>

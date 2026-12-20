@@ -34,19 +34,26 @@ function remoteApi() {
 
   return {
     rpc,
-    async uploadPhoto(blob) {
-      const path = `${new Date().toISOString().slice(0, 10)}/${crypto.randomUUID()}.jpg`;
-      const r = await fetch(`${url}/storage/v1/object/photos/${path}`, {
-        method: 'POST',
-        headers: headers({ 'Content-Type': blob.type || 'image/jpeg', 'x-upsert': 'false' }),
-        body: blob,
-      });
-      if (!r.ok) {
-        let msg = `Не удалось загрузить фото (${r.status})`;
-        try { msg = (await r.json()).message || msg; } catch {}
-        throw new Error(msg);
-      }
-      return `${url}/storage/v1/object/public/photos/${path}`;
+    // Фото кладётся в двух размерах: «…-f.jpg» (полное) и «…-t.jpg» (уменьшенная копия для плиток и списков).
+    // Браузер может хранить их у себя год — меньше повторных скачиваний с Supabase.
+    async uploadPhoto(blob, thumb) {
+      const base = `${new Date().toISOString().slice(0, 10)}/${crypto.randomUUID()}`;
+      const put = async (b, path) => {
+        const r = await fetch(`${url}/storage/v1/object/photos/${path}`, {
+          method: 'POST',
+          headers: headers({ 'Content-Type': b.type || 'image/jpeg', 'x-upsert': 'false', 'cache-control': 'max-age=31536000' }),
+          body: b,
+        });
+        if (!r.ok) {
+          let msg = `Не удалось загрузить фото (${r.status})`;
+          try { msg = (await r.json()).message || msg; } catch {}
+          throw new Error(msg);
+        }
+      };
+      if (!thumb) { await put(blob, base + '.jpg'); return `${url}/storage/v1/object/public/photos/${base}.jpg`; }
+      await put(blob, base + '-f.jpg');
+      try { await put(thumb, base + '-t.jpg'); } catch (e) { console.warn('уменьшенная копия не загрузилась', e); }
+      return `${url}/storage/v1/object/public/photos/${base}-f.jpg`;
     },
   };
 }
@@ -388,7 +395,7 @@ export const api = {
   submitWork: (w) => impl.rpc('submit_work', {
     p_author: w.author, p_age: w.age, p_contact: w.contact, p_title: w.title, p_description: w.description,
     p_photo1: w.photo1, p_photo2: w.photo2, p_nominations: w.nominations, p_group: w.age_group || '' }),
-  uploadPhoto: async (file) => impl.uploadPhoto(await resizeImage(file)),
+  uploadPhoto: async (file) => impl.uploadPhoto(await resizeImage(file), isDemo ? null : await resizeImage(file, 480, 0.75)),
   juryState: (token) => impl.rpc('jury_state', { p_token: token }),
   juryOthers: (token) => impl.rpc('jury_others', { p_token: token }),
   juryView: (token, workId) => impl.rpc('jury_view', { p_token: token, p_work: workId }),
