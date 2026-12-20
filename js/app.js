@@ -1,4 +1,4 @@
-import { api, isDemo, aggregate } from './api.js?v=20261220b';
+import { api, isDemo, aggregate } from './api.js?v=20261220c';
 
 // ============================================================ утилиты
 const $ = (s, r = document) => r.querySelector(s);
@@ -90,6 +90,18 @@ function parseCsv(text) {
 
 // ============================================================ туры, категории, места
 const groupsOf = (s) => (s.age_groups || '').split('\n').map((g) => g.trim()).filter(Boolean);
+// срок приёма работ: после submit_until приём закрывается сам (время — по Москве)
+const MSK = 3 * 3600e3;
+const subUntil = (s) => (s.submit_until ? new Date(s.submit_until) : null);
+const subOpen = (s) => !!s.submissions_open && !(subUntil(s) && Date.now() >= subUntil(s).getTime());
+const mskLocal = (d) => new Date(d.getTime() + MSK).toISOString().slice(0, 16); // для поля «дата и время»
+const untilText = (s) => {
+  const d = subUntil(s); if (!d) return '';
+  const m = new Date(d.getTime() + MSK);
+  const day = (x) => x.toLocaleDateString('ru-RU', { timeZone: 'UTC', day: 'numeric', month: 'long' });
+  if (m.getUTCHours() === 0 && m.getUTCMinutes() === 0) return `Работы принимаются до конца дня ${day(new Date(m.getTime() - 1))} (до 00:00 по Москве).`;
+  return `Работы принимаются до ${day(m)}, ${m.toISOString().slice(11, 16)} по Москве.`;
+};
 const curRound = (s) => Math.min(Math.max(s.round, 1), 3);
 const roundTitle = (r) => r <= 0 ? 'Голосование ещё не началось' : r >= 4 ? 'Голосование завершено'
   : r === 3 ? 'Идёт финал (3 тур)' : `Идёт ${r} тур`;
@@ -221,10 +233,10 @@ const PARTNERS_HTML = `<section class="partners">
     <a class="partner" href="https://www.pletenevo.ru" target="_blank" rel="noopener" title="Сайт усадьбы Плетнёво"><img src="img/pletnevo.webp" alt="Усадьба Плетнёво" loading="lazy">
       <span class="pcap"><b>Усадьба Плетнёво</b><span>фермерское хозяйство</span></span></a>
     <div class="partners-amp">✦</div>
-    <a class="partner" href="https://troickiy76.cerkov.ru/letopis/" target="_blank" rel="noopener" title="Сайт Троицкого храма"><img src="img/troitsa.webp?v=20261220b" alt="Троицкий храм в Троице" loading="lazy">
+    <a class="partner" href="https://troickiy76.cerkov.ru/letopis/" target="_blank" rel="noopener" title="Сайт Троицкого храма"><img src="img/troitsa.webp?v=20261220c" alt="Троицкий храм в Троице" loading="lazy">
       <span class="pcap"><b>Троицкий храм</b><span>село Троица</span></span></a>
     <div class="partners-amp">✦</div>
-    <div class="partner"><img src="img/dk.webp?v=20261220b" alt="Троицкий Дом культуры" loading="lazy">
+    <div class="partner"><img src="img/dk.webp?v=20261220c" alt="Троицкий Дом культуры" loading="lazy">
       <span class="pcap"><b>Троицкий Дом культуры</b><span>село Троица</span></span></div>
   </div></section>`;
 async function pageHome() {
@@ -234,7 +246,8 @@ async function pageHome() {
   const groups = groupsOf(s);
   let body = `<section class="hero card"><h1>${esc(s.title)}</h1>
     ${s.intro ? `<p class="intro">${esc(s.intro)}</p>` : ''}
-    <p>${s.submissions_open ? `<a class="btn big" href="#/submit">📤 Подать работу</a>` : `<span class="muted">Приём работ закрыт.</span>`}
+    ${subOpen(s) && subUntil(s) ? `<p><b>${esc(untilText(s))}</b></p>` : ''}
+    <p>${subOpen(s) ? `<a class="btn big" href="#/submit">📤 Подать работу</a>` : `<span class="muted">Приём работ закрыт.</span>`}
     ${s.live_public ? ` <a class="btn big ghost" href="#/live">📊 Ход голосования</a>` : ''}</p></section>
     ${PARTNERS_HTML}`;
 
@@ -569,13 +582,14 @@ async function pageSubmit() {
   loading();
   const st = publicCache || (publicCache = await api.publicState());
   const s = st.settings;
-  if (!s.submissions_open) {
+  if (!subOpen(s)) {
     shell(s.title, `<div class="card"><h2>Приём работ закрыт</h2><p><a href="#/">На главную</a></p></div>`, { live: s.live_public });
     return;
   }
   const main = shell(s.title, `<div class="narrow">${PARTNERS_HTML.replace('class="partners"', 'class="partners mini tiny"')}</div>
     <div class="card narrow"><h1>Подать работу</h1>
     <p class="muted">Заполните форму и прикрепите фотографии работы. Поля со звёздочкой обязательны.</p>
+    ${subUntil(s) ? `<p><b>${esc(untilText(s))}</b></p>` : ''}
     ${workFormHtml(null, st.nominations, groupsOf(s))}</div>`, { live: s.live_public });
   const form = $('form', main);
   bindPhotoPreviews(form);
@@ -1469,6 +1483,9 @@ function adminSettings({ pass, st, el, reload }) {
     <label>Текст на главной странице (условия, сроки)<textarea name="intro" rows="5">${esc(s.intro)}</textarea></label>
     <div class="switches">
       ${sw('submissions_open', 'Приём работ открыт', 'Участники могут отправлять работы через сайт')}
+      <label>Приём работ закрыть автоматически (дата и время по Москве; пусто — не закрывать)
+        <input type="datetime-local" name="submit_until" value="${subUntil(s) ? mskLocal(subUntil(s)) : ''}"></label>
+      ${subUntil(s) ? `<small class="${subOpen(s) ? 'muted' : 'warn-text'}">${subOpen(s) ? esc(untilText(s)) : 'Срок приёма прошёл — участники больше не могут отправлять работы.'}</small>` : ''}
       ${sw('jury_see_others', 'Жюри видит голоса друг друга', 'В кабинете жюри под каждой работой видно, кто из жюри её открыл и поставил «1» (или балл в финале)')}
       ${sw('live_public', 'Показывать ход голосования всем', 'Страница-«зеркало»: принятые работы, голоса и выбывшие; участник может найти свою работу по имени и фамилии. Обновляется сама')}
       ${sw('blind_judging', 'Скрыть имена авторов от жюри', 'Жюри видит только работу, возраст и описание')}
@@ -1490,7 +1507,7 @@ function adminSettings({ pass, st, el, reload }) {
   $('#sf').onsubmit = async (e) => {
     e.preventDefault();
     const f = e.target;
-    const data = { title: f.title.value.trim(), intro: f.intro.value };
+    const data = { title: f.title.value.trim(), intro: f.intro.value, submit_until: f.submit_until.value ? f.submit_until.value + ':00+03:00' : '' };
     ['submissions_open', 'jury_see_others', 'live_public', 'blind_judging', 'gallery_open', 'results_public'].forEach((k) => (data[k] = f[k].checked));
     try { await api.adminSaveSettings(pass, data); publicCache = null; toast('Настройки сохранены'); reload(); } catch (er) { showErr(er); }
   };

@@ -28,6 +28,7 @@ create table if not exists settings (
 -- поля версии 2 (добавятся и в уже созданную базу)
 alter table settings add column if not exists round       int     not null default 0;     -- 0 не начат, 1–3 тур, 4 завершён
 alter table settings add column if not exists round_date  date;                           -- дата текущего тура (необязательно)
+alter table settings add column if not exists submit_until timestamptz;                    -- приём работ закрывается сам в это время
 alter table settings add column if not exists time_limit  boolean not null default true;  -- голосовать только в часы ниже
 alter table settings add column if not exists vote_from   int     not null default 8;     -- с (час, МСК)
 alter table settings add column if not exists vote_to     int     not null default 20;    -- до (час, МСК)
@@ -273,6 +274,7 @@ declare new_id bigint; s settings;
 begin
   select * into s from settings where id = 1;
   if not s.submissions_open then raise exception 'Приём работ закрыт'; end if;
+  if s.submit_until is not null and now() >= s.submit_until then raise exception 'Приём работ закрыт'; end if;
   if coalesce(trim(p_author), '') = '' then raise exception 'Укажите автора'; end if;
   if coalesce(p_photo1, '') = '' then raise exception 'Нужна хотя бы одна фотография'; end if;
   if trim(s.age_groups) <> '' and not exists (
@@ -419,6 +421,7 @@ begin
     pass1            = greatest(coalesce((p->>'pass1')::int, pass1), 0),
     pass2            = greatest(coalesce((p->>'pass2')::int, pass2), 0),
     round_date       = case when p ? 'round_date' then nullif(p->>'round_date', '')::date else round_date end,
+    submit_until     = case when p ? 'submit_until' then nullif(p->>'submit_until', '')::timestamptz else submit_until end,
     age_groups       = case when p ? 'age_groups' then
                          coalesce((select string_agg(trim(g), E'\n' order by o)
                                    from unnest(string_to_array(replace(p->>'age_groups', E'\r', ''), E'\n'))

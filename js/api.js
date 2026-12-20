@@ -144,7 +144,7 @@ function demoApi() {
         stats: s.results_public || s.live_public ? stats() : null };
     },
     submit_work(p) {
-      if (!db.settings.submissions_open) fail('Приём работ закрыт');
+      if (!db.settings.submissions_open || (db.settings.submit_until && Date.now() >= Date.parse(db.settings.submit_until))) fail('Приём работ закрыт');
       if (!p.p_author?.trim()) fail('Укажите автора');
       if (!p.p_photo1) fail('Нужна хотя бы одна фотография');
       if (groupList().length && !groupList().includes((p.p_group || '').trim())) fail('Выберите возрастную группу');
@@ -210,6 +210,7 @@ function demoApi() {
       const x = { ...p.p };
       if ('age_groups' in x) x.age_groups = String(x.age_groups).split(/\r?\n/).map((g) => g.trim()).filter(Boolean).join('\n');
       if ('round_date' in x) x.round_date = x.round_date || null;
+      if ('submit_until' in x) x.submit_until = x.submit_until || null;
       Object.assign(db.settings, x);
     },
     admin_round(p) {
