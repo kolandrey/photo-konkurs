@@ -29,7 +29,7 @@ create table if not exists settings (
 alter table settings add column if not exists round       int     not null default 0;     -- 0 не начат, 1–3 тур, 4 завершён
 alter table settings add column if not exists round_date  date;                           -- дата текущего тура (необязательно)
 alter table settings add column if not exists submit_until timestamptz;                    -- приём работ закрывается сам в это время
-alter table settings add column if not exists time_limit  boolean not null default true;  -- голосовать только в часы ниже
+alter table settings add column if not exists time_limit  boolean not null default false; -- true = голосовать только в часы ниже
 alter table settings add column if not exists vote_from   int     not null default 8;     -- с (час, МСК)
 alter table settings add column if not exists vote_to     int     not null default 20;    -- до (час, МСК)
 alter table settings add column if not exists pass1       int     not null default 0;     -- «проходит» для выхода во 2 тур (0 = большинство жюри)
