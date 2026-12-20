@@ -1,4 +1,4 @@
-import { api, isDemo, aggregate } from './api.js?v=20261220a';
+import { api, isDemo, aggregate } from './api.js?v=20261220b';
 
 // ============================================================ утилиты
 const $ = (s, r = document) => r.querySelector(s);
@@ -221,10 +221,10 @@ const PARTNERS_HTML = `<section class="partners">
     <a class="partner" href="https://www.pletenevo.ru" target="_blank" rel="noopener" title="Сайт усадьбы Плетнёво"><img src="img/pletnevo.webp" alt="Усадьба Плетнёво" loading="lazy">
       <span class="pcap"><b>Усадьба Плетнёво</b><span>фермерское хозяйство</span></span></a>
     <div class="partners-amp">✦</div>
-    <a class="partner" href="https://troickiy76.cerkov.ru/letopis/" target="_blank" rel="noopener" title="Сайт Троицкого храма"><img src="img/troitsa.webp?v=20261220a" alt="Троицкий храм в Троице" loading="lazy">
+    <a class="partner" href="https://troickiy76.cerkov.ru/letopis/" target="_blank" rel="noopener" title="Сайт Троицкого храма"><img src="img/troitsa.webp?v=20261220b" alt="Троицкий храм в Троице" loading="lazy">
       <span class="pcap"><b>Троицкий храм</b><span>село Троица</span></span></a>
     <div class="partners-amp">✦</div>
-    <div class="partner"><img src="img/dk.webp?v=20261220a" alt="Троицкий Дом культуры" loading="lazy">
+    <div class="partner"><img src="img/dk.webp?v=20261220b" alt="Троицкий Дом культуры" loading="lazy">
       <span class="pcap"><b>Троицкий Дом культуры</b><span>село Троица</span></span></div>
   </div></section>`;
 async function pageHome() {
@@ -617,7 +617,11 @@ async function pageJury(token) {
   const nomsIn = (c) => st.nominations.filter((n) => c.works.some((w) => w.nominations.includes(n.id)));
   const worksOf = (c, nom) => (nom === 'all' ? c.works : c.works.filter((w) => w.nominations.includes(Number(nom))));
   const slot = () => state.cat + '|' + state.nom;
-  const fixNom = () => { const c = cats.find((x) => x.key === state.cat); if (state.nom !== 'all' && !(c && nomsIn(c).some((n) => String(n.id) === String(state.nom)))) state.nom = 'all'; };
+  // отдельная кнопка на каждую пару «категория + номинация» (Дошкольники · Храмы, Дошкольники · Город и село…)
+  const parts = cats.flatMap((c) => (nomsIn(c).length ? nomsIn(c).map((n) => ({ c, nom: String(n.id), title: `${c.title} · ${n.title}` })) : [{ c, nom: 'all', title: c.title }]));
+  const PALETTE = ['#d35400', '#2e86de', '#27ae60', '#8e44ad', '#c0392b', '#16a085', '#b7950b', '#e84393', '#34495e', '#6c5ce7', '#00838f', '#a0522d'];
+  const fixNom = () => { const c = cats.find((x) => x.key === state.cat); const ok = parts.filter((p) => p.c === c);
+    if (ok.length && !ok.some((p) => p.nom === String(state.nom))) state.nom = ok[0].nom; };
   fixNom();
   const first = r === 1 && R >= 1; // 1 тур: решение «проходит / не проходит»
   const isDone = (w) => (final || first ? my.get(w.id)?.value != null : my.has(w.id));
@@ -663,12 +667,9 @@ async function pageJury(token) {
     const ones = final ? 0 : st.works.filter((w) => my.get(w.id)?.value === 1).length;
     $('#total').innerHTML = `${final ? 'Оценено' : first ? 'Решено' : 'Просмотрено'} <b>${done}</b> из ${all}${final ? '' : `<br><small>${first ? 'проходят' : 'отмечено «1»'}: <b>${ones}</b></small>`}
       <div class="bar"><div style="width:${all ? (done / all) * 100 : 0}%"></div></div>`;
-    const chip = (attr, on, title, ws) => { const d = ws.filter(isDone).length;
-      return `<button class="chip big ${on ? 'on' : ''} ${d === ws.length ? 'done' : ''}" ${attr}>${d === ws.length ? '✔ ' : ''}${esc(title)} <small>${d}/${ws.length}</small></button>`; };
-    const c = catOf();
-    $('#cats').innerHTML = cats.length ? `<div class="chip-row"><span class="chip-label">Категория:</span>${cats.map((x) => chip(`data-k="${esc(x.key)}"`, x.key === state.cat, x.title, x.works)).join('')}</div>
-      ${c && nomsIn(c).length > 1 ? `<div class="chip-row"><span class="chip-label">Номинация:</span>${chip('data-n="all"', state.nom === 'all', 'Все', c.works)}${nomsIn(c).map((n) =>
-        chip(`data-n="${n.id}"`, String(state.nom) === String(n.id), n.title, worksOf(c, n.id))).join('')}</div>` : ''}` : '<p class="muted">Работ пока нет.</p>';
+    const chip = (p, i) => { const ws = worksOf(p.c, p.nom), d = ws.filter(isDone).length, on = p.c.key === state.cat && p.nom === String(state.nom);
+      return `<button class="chip big color ${on ? 'on' : ''} ${d === ws.length ? 'done' : ''}" style="--c:${PALETTE[i % PALETTE.length]}" data-k="${esc(p.c.key)}" data-n="${esc(p.nom)}">${d === ws.length ? '✔ ' : ''}${esc(p.title)} <small>${d}/${ws.length}</small></button>`; };
+    $('#cats').innerHTML = parts.length ? cats.map((c) => `<div class="chip-row">${parts.map((p, i) => (p.c === c ? chip(p, i) : '')).join('')}</div>`).join('') : '<p class="muted">Работ пока нет.</p>';
     $$('.seg button').forEach((b) => b.classList.toggle('on', b.dataset.mode === state.mode));
   }
 
@@ -736,13 +737,11 @@ async function pageJury(token) {
       const nxt = order.find((x) => !isDone(x) && x.id !== w.id);
       if (!nxt) {
         // сначала — другая номинация этой же категории, потом — следующие категории
-        const parts = cats.flatMap((c) => (state.nom === 'all' || nomsIn(c).length < 2 ? [{ c, nom: 'all' }] : nomsIn(c).map((n) => ({ c, nom: String(n.id) }))));
         const at = Math.max(0, parts.findIndex((p) => p.c.key === state.cat && String(p.nom) === String(state.nom)));
         const ring = [...parts.slice(at + 1), ...parts.slice(0, at)];
         const other = [...ring.filter((p) => p.c.key === state.cat), ...ring.filter((p) => p.c.key !== state.cat)].find((p) => worksOf(p.c, p.nom).some((x) => !isDone(x) && x.id !== w.id));
         if (other) {
-          const t = other.nom === 'all' ? other.c.title : `${other.c.title} · ${st.nominations.find((n) => String(n.id) === other.nom)?.title}`;
-          toast(`Здесь всё готово. Переходим: «${t}»`); state.cat = other.c.key; state.nom = other.nom; delete state.idx[slot()]; drawPane();
+          toast(`Здесь всё готово. Переходим: «${other.title}»`); state.cat = other.c.key; state.nom = other.nom; delete state.idx[slot()]; drawPane();
         }
         else toast('🎉 Вы прошли все работы. Спасибо!');
         return;
@@ -805,8 +804,7 @@ async function pageJury(token) {
 
   $('#cats').onclick = (e) => {
     const b = e.target.closest('.chip'); if (!b) return;
-    if (b.dataset.k != null) { state.cat = b.dataset.k; fixNom(); ss.set('jury-cat', state.cat); }
-    if (b.dataset.n != null) state.nom = b.dataset.n;
+    state.cat = b.dataset.k; state.nom = b.dataset.n; ss.set('jury-cat', state.cat);
     ss.set('jury-nom', state.nom); drawPane();
   };
   $('.seg').onclick = (e) => { const b = e.target.closest('button'); if (b) { state.mode = b.dataset.mode; drawPane(); } };
