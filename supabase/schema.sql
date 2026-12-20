@@ -269,6 +269,8 @@ revoke execute on function _works_json(boolean, boolean, boolean, int) from publ
 revoke execute on function _stats_json()                               from public, anon, authenticated;
 revoke execute on function _nominations_json()                         from public, anon, authenticated;
 revoke execute on function _set_nominations(bigint, bigint[])          from public, anon, authenticated;
+revoke execute on function _round_done(settings)                       from public, anon, authenticated;
+revoke execute on function _auto_close()                               from public, anon, authenticated;
 
 -- ---------- Публичная часть ----------
 
