@@ -142,6 +142,14 @@ function demoApi() {
     return aggregate(db.votes.filter((v) => ok.has(v.work_id)));
   };
   const eligible = (id) => db.works.find((w) => w.id === id && w.status === 'approved' && !w.dq && w.reached >= db.settings.round);
+  // все члены жюри проголосовали по всем работам тура (2 тур — просмотрели) → голосование закрывается само
+  function roundDone() {
+    const r = db.settings.round;
+    const ws = db.works.filter((w) => w.status === 'approved' && !w.dq && w.reached >= r);
+    return r >= 1 && r <= 3 && db.jurors.length > 0 && ws.length > 0 && db.jurors.every((j) => ws.every((w) =>
+      db.votes.some((v) => v.juror_id === j.id && v.work_id === w.id && v.round === r && (r === 2 || v.value != null))));
+  }
+  const autoClose = () => { if (db.settings.voting_open && roundDone()) db.settings.voting_open = false; };
 
   const fns = {
     public_state() {
@@ -182,6 +190,7 @@ function demoApi() {
       if (!db.votes.some((v) => v.juror_id === j.id && v.work_id === p.p_work && v.round === r)) {
         db.votes.push({ juror_id: j.id, work_id: p.p_work, round: r, value: null });
       }
+      if (r === 2) autoClose();
     },
     jury_vote(p) {
       const j = juror(p.p_token);
@@ -197,6 +206,7 @@ function demoApi() {
       const old = db.votes.find((x) => x.juror_id === j.id && x.work_id === p.p_work && x.round === r);
       if (old) old.value = v ?? null;
       else db.votes.push({ juror_id: j.id, work_id: p.p_work, round: r, value: v ?? null, comment: '' });
+      autoClose();
     },
     jury_comment(p) {
       const j = juror(p.p_token);
@@ -209,7 +219,7 @@ function demoApi() {
     },
     admin_state(p) {
       checkAdmin(p.p_pass);
-      return { settings: db.settings, vote_block: voteBlock(), thresholds: { 1: threshold(1), 2: threshold(2) },
+      return { settings: db.settings, vote_block: voteBlock(), round_done: roundDone(), thresholds: { 1: threshold(1), 2: threshold(2) },
         nominations: sortedNoms(), works: db.works, jurors: db.jurors, votes: db.votes };
     },
     admin_save_settings(p) {

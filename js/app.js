@@ -1,4 +1,4 @@
-import { api, isDemo, aggregate } from './api.js?v=20261221a';
+import { api, isDemo, aggregate } from './api.js?v=20261221b';
 
 // ============================================================ утилиты
 const $ = (s, r = document) => r.querySelector(s);
@@ -241,10 +241,10 @@ const PARTNERS_HTML = `<section class="partners">
     <a class="partner" href="https://www.pletenevo.ru" target="_blank" rel="noopener" title="Сайт усадьбы Плетнёво"><img src="img/pletnevo.webp" alt="Усадьба Плетнёво" loading="lazy">
       <span class="pcap"><b>Усадьба Плетнёво</b><span>фермерское хозяйство</span></span></a>
     <div class="partners-amp">✦</div>
-    <a class="partner" href="https://troickiy76.cerkov.ru/letopis/" target="_blank" rel="noopener" title="Сайт Троицкого храма"><img src="img/troitsa.webp?v=20261221a" alt="Троицкий храм в Троице" loading="lazy">
+    <a class="partner" href="https://troickiy76.cerkov.ru/letopis/" target="_blank" rel="noopener" title="Сайт Троицкого храма"><img src="img/troitsa.webp?v=20261221b" alt="Троицкий храм в Троице" loading="lazy">
       <span class="pcap"><b>Троицкий храм</b><span>село Троица</span></span></a>
     <div class="partners-amp">✦</div>
-    <div class="partner"><img src="img/dk.webp?v=20261221a" alt="Троицкий Дом культуры" loading="lazy">
+    <div class="partner"><img src="img/dk.webp?v=20261221b" alt="Троицкий Дом культуры" loading="lazy">
       <span class="pcap"><b>Троицкий Дом культуры</b><span>село Троица</span></span></div>
   </div></section>`;
 async function pageHome() {
@@ -1351,6 +1351,8 @@ function adminRounds({ pass, st, el, reload }) {
   el.innerHTML = `<div class="card"><h2>Туры голосования</h2>
     <p style="font-size:1.15rem"><b>${roundTitle(R)}</b>${R >= 1 && R <= 3
       ? (st.vote_block ? ` · <span class="warn-text">${esc(st.vote_block)}</span>` : ' · <span class="ok-text"><span class="dot"></span>жюри может голосовать</span>') : ''}</p>
+    ${st.round_done && R >= 1 && R <= 3 ? `<p class="ok-text"><b>✔ Все члены жюри проголосовали по всем работам — голосование ${R} тура закрылось само.
+      Нажмите «${R < 3 ? `Завершить ${R} тур и перевести работы дальше` : 'Завершить финал и подвести итоги'}».</b></p>` : ''}
     <div class="round-box">${actions}</div>
     <details><summary>Как устроены туры</summary><ol class="steps">
       <li><b>1 тур — отбор.</b> Каждый член жюри ставит работе «проходит» или «не проходит».
@@ -1362,6 +1364,8 @@ function adminRounds({ pass, st, el, reload }) {
         потом — больше оценок «${s.max_score}», потом «${s.max_score - 1}»; если и это равно — решает председатель жюри.</li>
       <li>Категории — возрастные группы; номинации «Город и село» и «Храмы» внутри группы оцениваются вместе.
         Маленькую категорию можно сразу перевести в финал во вкладке «Итоги».</li>
+      <li>Голосование идёт с момента, когда тур открыт. Когда все члены жюри проголосуют по всем работам тура
+        (во 2 туре — просмотрят все работы), голосование закроется само; останется нажать «Завершить тур».</li>
       <li>Голосовать можно только когда тур открыт${s.time_limit ? ` и только с ${s.vote_from}:00 до ${s.vote_to}:00 по Москве` : ''}.</li>
       <li>Ошиблись — «Вернуться к предыдущему туру»: голоса сохранятся, работы вернутся в прошлый тур.</li></ol></details></div>
     ${preview}

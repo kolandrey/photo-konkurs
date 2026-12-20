@@ -180,6 +180,29 @@ begin
   return null;
 end $$;
 
+-- Все члены жюри проголосовали по всем работам текущего тура?
+-- 1 тур и финал — у каждой работы есть решение/оценка; 2 тур — каждая работа просмотрена.
+create or replace function _round_done(s settings) returns boolean
+language sql stable security definer set search_path = public as $$
+  select s.round between 1 and 3
+    and exists (select 1 from jurors)
+    and exists (select 1 from works w where w.status = 'approved' and not w.dq and w.reached >= s.round)
+    and not exists (
+      select 1 from jurors j cross join works w
+      where w.status = 'approved' and not w.dq and w.reached >= s.round
+        and not exists (select 1 from votes v where v.juror_id = j.id and v.work_id = w.id and v.round = s.round
+                        and (s.round = 2 or v.value is not null)));
+$$;
+
+-- Когда проголосовали все — голосование тура закрывается само.
+create or replace function _auto_close() returns void
+language plpgsql security definer set search_path = public as $$
+declare s settings;
+begin
+  select * into s from settings where id = 1;
+  if s.voting_open and _round_done(s) then update settings set voting_open = false where id = 1; end if;
+end $$;
+
 -- Сколько голосов «1» нужно, чтобы пройти дальше из тура p_round.
 create or replace function _threshold(s settings, p_round int) returns int
 language sql stable security definer set search_path = public as $$
@@ -336,6 +359,7 @@ begin
   if not exists (select 1 from works where id = p_work and status = 'approved' and not dq and reached >= s.round) then return; end if;
   insert into votes (juror_id, work_id, round) values (j.id, p_work, s.round)
   on conflict do nothing;
+  if s.round = 2 then perform _auto_close(); end if;
 end $$;
 
 -- Голос в текущем туре. p_value: 1/2 тур — 1 или null; финал — балл или null.
@@ -361,6 +385,7 @@ begin
   insert into votes (juror_id, work_id, round, value, updated_at)
   values (j.id, p_work, s.round, p_value, now())
   on conflict (juror_id, work_id, round) do update set value = excluded.value, updated_at = now();
+  perform _auto_close();
 end $$;
 
 -- Комментарий члена жюри к работе в текущем туре (например, почему «не проходит»).
@@ -391,6 +416,7 @@ begin
   return json_build_object(
     'settings', row_to_json(s),
     'vote_block', _vote_block(s),
+    'round_done', _round_done(s),
     'thresholds', json_build_object('1', _threshold(s, 1), '2', _threshold(s, 2)),
     'nominations', _nominations_json(),
     'works', _works_json(true, true, false, 0),
