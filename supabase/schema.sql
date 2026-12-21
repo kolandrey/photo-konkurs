@@ -284,8 +284,11 @@ begin
     'vote_block', _vote_block(s),
     'jurors_count', (select count(*) from jurors),
     'nominations', _nominations_json(),
-    'works', case when s.gallery_open or s.results_public or s.live_public
-                  then _works_json(false, false, false, 1) else '[]'::json end,
+    -- пока «Ход голосования» и «Итоги» закрыты, посетители не видят, кто проходит дальше
+    'works', case when s.results_public or s.live_public then _works_json(false, false, false, 1)
+                  when s.gallery_open then (select coalesce(json_agg(x::jsonb - 'reached' - 'dq'), '[]'::json)
+                                            from json_array_elements(_works_json(false, false, false, 1)) x)
+                  else '[]'::json end,
     'stats', case when s.results_public or s.live_public then _stats_json() else null end
   );
 end $$;
