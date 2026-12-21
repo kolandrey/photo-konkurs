@@ -1,4 +1,4 @@
-import { api, isDemo, aggregate } from './api.js?v=20261221b';
+import { api, isDemo, aggregate } from './api.js?v=20261221c';
 
 // ============================================================ утилиты
 const $ = (s, r = document) => r.querySelector(s);
@@ -241,10 +241,10 @@ const PARTNERS_HTML = `<section class="partners">
     <a class="partner" href="https://www.pletenevo.ru" target="_blank" rel="noopener" title="Сайт усадьбы Плетнёво"><img src="img/pletnevo.webp" alt="Усадьба Плетнёво" loading="lazy">
       <span class="pcap"><b>Усадьба Плетнёво</b><span>фермерское хозяйство</span></span></a>
     <div class="partners-amp">✦</div>
-    <a class="partner" href="https://troickiy76.cerkov.ru/letopis/" target="_blank" rel="noopener" title="Сайт Троицкого храма"><img src="img/troitsa.webp?v=20261221b" alt="Троицкий храм в Троице" loading="lazy">
+    <a class="partner" href="https://troickiy76.cerkov.ru/letopis/" target="_blank" rel="noopener" title="Сайт Троицкого храма"><img src="img/troitsa.webp?v=20261221c" alt="Троицкий храм в Троице" loading="lazy">
       <span class="pcap"><b>Троицкий храм</b><span>село Троица</span></span></a>
     <div class="partners-amp">✦</div>
-    <div class="partner"><img src="img/dk.webp?v=20261221b" alt="Троицкий Дом культуры" loading="lazy">
+    <div class="partner"><img src="img/dk.webp?v=20261221c" alt="Троицкий Дом культуры" loading="lazy">
       <span class="pcap"><b>Троицкий Дом культуры</b><span>село Троица</span></span></div>
   </div></section>`;
 async function pageHome() {
@@ -727,8 +727,7 @@ async function pageJury(token) {
           `<button class="sc ${cur?.value === v ? 'on' : ''}" data-v="${v}" ${canVote ? '' : 'disabled'}>${v}</button>`).join('')}</div>`
       : first ? `<div class="pass-btns">
           <button class="one-btn ${cur?.value === 1 ? 'on' : ''}" id="pass" ${canVote ? '' : 'disabled'}>✔ Проходит во 2 тур</button>
-          <button class="one-btn no ${cur?.value === 0 ? 'on' : ''}" id="nopass" ${canVote ? '' : 'disabled'}>✖ Не проходит</button></div>
-        <small class="muted">Повторное нажатие снимает выбор. Во 2 тур пройдут работы, набравшие нужное число «проходит» (обычно — большинство жюри).</small>`
+          <button class="one-btn no ${cur?.value === 0 ? 'on' : ''}" id="nopass" ${canVote ? '' : 'disabled'}>✖ Не проходит</button></div>`
       : `<button class="one-btn ${cur?.value === 1 ? 'on' : ''}" id="one" ${canVote ? '' : 'disabled'}>
           ${cur?.value === 1 ? '✔ «1» — работа проходит дальше (нажмите, чтобы снять)' : '«1» — пропустить в следующий тур'}</button>`;
     pane.innerHTML = `<div class="card jury-card ${first && cur?.value === 0 ? 'no' : ''}">
@@ -736,7 +735,8 @@ async function pageJury(token) {
         <span><b>${i + 1}</b> / ${list.length}</span>
         <button class="btn ghost" id="next" ${i === list.length - 1 ? 'disabled' : ''}>Далее →</button></div>
       ${workDetailsHtml(w, st.nominations, { showAuthor: !s.blind_judging })}
-      <div class="score-box">${voteUi}
+      ${voteUi ? `<div class="vote-bar">${voteUi}</div>` : ''}
+      <div class="score-box">${first ? '<small class="muted">Кнопки голосования всегда внизу экрана. Повторное нажатие снимает выбор.</small>' : ''}
         <div class="row-btns">
           ${final && cur?.value != null && canVote ? '<button class="btn ghost small" id="clear">Сбросить балл</button>' : '<span></span>'}
           <button class="btn ghost small" id="nextTodo">К следующей ${final ? 'неоценённой' : first ? 'без решения' : 'непросмотренной'} ⏭</button></div>
@@ -751,7 +751,11 @@ async function pageJury(token) {
       api.juryView(token, w.id).then(() => { if (!my.has(w.id)) my.set(w.id, { work_id: w.id, round: r, value: null }); drawHead(); }).catch(() => {});
     }
 
-    const go = (d) => { state.idx[slot()] = i + d; drawPane(); };
+    const go = (d) => {
+      state.idx[slot()] = i + d; drawPane();
+      const top = $('.jury-card', pane)?.getBoundingClientRect().top;
+      if (top != null && top < 0) window.scrollBy(0, top - 8);   // новая работа — с её начала
+    };
     $('#prev').onclick = () => go(-1);
     $('#next').onclick = () => go(1);
     $('#nextTodo').onclick = () => {

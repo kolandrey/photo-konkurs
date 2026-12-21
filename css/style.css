@@ -271,3 +271,13 @@ a.partner:hover { box-shadow: 0 8px 24px rgba(92, 74, 42, .22); }
 .fd.flip { animation: fdFlip .18s ease-in-out; }
 @keyframes fdFlip { 0% { transform: rotateX(0); } 50% { transform: rotateX(-90deg); filter: brightness(.6); } 100% { transform: rotateX(0); } }
 @media (max-width: 560px) { .admin-actions { margin-left: 0; } .fd { width: 20px; height: 30px; font-size: 1.15rem; line-height: 30px; } }
+
+/* кабинет жюри: кнопки голосования всегда внизу экрана */
+.vote-bar { position: sticky; bottom: 0; z-index: 5; margin: 14px -20px -1px; padding: 10px 20px calc(10px + env(safe-area-inset-bottom));
+  background: rgba(255,255,255,.96); border-top: 1.5px solid var(--line); box-shadow: 0 -6px 16px rgba(0,0,0,.08); border-radius: 0 0 var(--radius) var(--radius); }
+.jury-card.no .vote-bar { background: rgba(255,245,245,.96); }
+.vote-bar .pass-btns { grid-template-columns: 1fr 1fr; }
+.vote-bar .one-btn { padding: 12px 8px; font-size: 1.05rem; }
+.vote-bar .score-title { margin: 0 0 6px; } .vote-bar .scores { margin-bottom: 0; gap: 6px; }
+.vote-bar + .score-box { border-top: 0; margin-top: 4px; }
+@media (max-width: 680px) { .vote-bar { margin-left: -14px; margin-right: -14px; padding-left: 10px; padding-right: 10px; } .vote-bar .one-btn { font-size: .98rem; } }
