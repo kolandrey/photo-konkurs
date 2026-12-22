@@ -96,7 +96,7 @@ create table if not exists jurors (
 );
 
 -- Голоса жюри. Строка есть = член жюри открыл работу в этом туре («лайк»).
--- value: 1 и 2 тур — 1 («проходит дальше») или пусто; финал — балл.
+-- value: 1 и 2 тур — 1 («проходит дальше»), 0 («не проходит») или пусто; финал — балл.
 create table if not exists votes (
   juror_id   bigint references jurors on delete cascade,
   work_id    bigint references works  on delete cascade,
@@ -181,7 +181,7 @@ begin
 end $$;
 
 -- Все члены жюри проголосовали по всем работам текущего тура?
--- 1 тур и финал — у каждой работы есть решение/оценка; 2 тур — каждая работа просмотрена.
+-- У каждой работы есть решение («проходит» / «не проходит») или оценка в финале.
 create or replace function _round_done(s settings) returns boolean
 language sql stable security definer set search_path = public as $$
   select s.round between 1 and 3
@@ -191,7 +191,7 @@ language sql stable security definer set search_path = public as $$
       select 1 from jurors j cross join works w
       where w.status = 'approved' and not w.dq and w.reached >= s.round
         and not exists (select 1 from votes v where v.juror_id = j.id and v.work_id = w.id and v.round = s.round
-                        and (s.round = 2 or v.value is not null)));
+                        and v.value is not null));
 $$;
 
 -- Когда проголосовали все — голосование тура закрывается само.
@@ -364,7 +364,6 @@ begin
   if not exists (select 1 from works where id = p_work and status = 'approved' and not dq and reached >= s.round) then return; end if;
   insert into votes (juror_id, work_id, round) values (j.id, p_work, s.round)
   on conflict do nothing;
-  if s.round = 2 then perform _auto_close(); end if;
 end $$;
 
 -- Голос в текущем туре. p_value: 1/2 тур — 1 или null; финал — балл или null.
@@ -380,9 +379,8 @@ begin
     raise exception 'Работа не участвует в % туре', s.round;
   end if;
   if p_value is not null then
-    -- 1 тур: 1 = «проходит во 2 тур», 0 = «не проходит»
-    if s.round = 1 and p_value not in (0, 1) then raise exception 'В 1 туре: «проходит» или «не проходит»'; end if;
-    if s.round = 2 and p_value <> 1 then raise exception 'В этом туре можно поставить только «1»'; end if;
+    -- 1 и 2 тур: 1 = «проходит дальше», 0 = «не проходит»
+    if s.round <= 2 and p_value not in (0, 1) then raise exception 'Выберите «проходит» или «не проходит»'; end if;
     if s.round = 3 and (p_value < 1 or p_value > s.max_score) then
       raise exception 'Оценка должна быть от 1 до %', s.max_score;
     end if;
