@@ -1,4 +1,4 @@
-import { api, isDemo, aggregate } from './api.js?v=20261224a';
+import { api, isDemo, aggregate } from './api.js?v=20261224b';
 
 // ============================================================ утилиты
 const $ = (s, r = document) => r.querySelector(s);
@@ -217,12 +217,12 @@ function loading() { app.innerHTML = '<div class="loading">Загрузка…</
 
 async function route() {
   const h = location.hash.replace(/^#\/?/, '');
-  const [page, arg] = h.split('/');
+  const [page, arg, view, extra] = h.split('/');
   if (page !== 'live') { clearInterval(liveTimer); liveTimer = null; }
   if (page !== 'jury') document.onkeydown = null;
   try {
     if (page === 'submit') return await pageSubmit();
-    if (page === 'jury') return await pageJury(decodeURIComponent(arg || ''));
+    if (page === 'jury') return await pageJury(decodeURIComponent(arg || ''), view === 'fast', extra || '');
     if (page === 'live') return await pageLive(arg === 'embed');
     if (page === 'admin') return await pageAdmin(arg || 'works');
     return await pageHome();
@@ -241,10 +241,10 @@ const PARTNERS_HTML = `<section class="partners">
     <a class="partner" href="https://www.pletenevo.ru" target="_blank" rel="noopener" title="Сайт усадьбы Плетнёво"><img src="img/pletnevo.webp" alt="Усадьба Плетнёво" loading="lazy">
       <span class="pcap"><b>Усадьба Плетнёво</b><span>фермерское хозяйство</span></span></a>
     <div class="partners-amp">✦</div>
-    <a class="partner" href="https://troickiy76.cerkov.ru/letopis/" target="_blank" rel="noopener" title="Сайт Троицкого храма"><img src="img/troitsa.webp?v=20261224a" alt="Троицкий храм в Троице" loading="lazy">
+    <a class="partner" href="https://troickiy76.cerkov.ru/letopis/" target="_blank" rel="noopener" title="Сайт Троицкого храма"><img src="img/troitsa.webp?v=20261224b" alt="Троицкий храм в Троице" loading="lazy">
       <span class="pcap"><b>Троицкий храм</b><span>село Троица</span></span></a>
     <div class="partners-amp">✦</div>
-    <div class="partner"><img src="img/dk.webp?v=20261224a" alt="Троицкий Дом культуры" loading="lazy">
+    <div class="partner"><img src="img/dk.webp?v=20261224b" alt="Троицкий Дом культуры" loading="lazy">
       <span class="pcap"><b>Троицкий Дом культуры</b><span>село Троица</span></span></div>
   </div></section>`;
 async function pageHome() {
@@ -621,7 +621,8 @@ async function pageSubmit() {
 }
 
 // ============================================================ жюри
-async function pageJury(token) {
+// fast — личная ссылка «…/fast/<пометки>»: быстрый список; пометки есть только в самой ссылке («n» + номера, «s» + номера, по 2 знака в 36-ричной системе)
+async function pageJury(token, fast = false, notes = '') {
   loading();
   if (!token) throw new Error('Откройте личную ссылку, которую прислал организатор.');
   const st = await api.juryState(token);
@@ -646,6 +647,10 @@ async function pageJury(token) {
     if (ok.length && !ok.some((p) => p.nom === String(state.nom))) state.nom = ok[0].nom; };
   fixNom();
   const first = (r === 1 || r === 2) && R >= 1; // 1 и 2 тур: решение «проходит / не проходит»
+  const hint = new Map();
+  if (fast) for (const part of notes.split('.')) for (const c of part.slice(1).match(/../g) || []) hint.set(parseInt(c, 36), part[0]);
+  const HINT = { n: ['warn-text', 'подсказка ИИ: по-моему, не подходит'], s: ['muted', 'подсказка ИИ: сомневаюсь'] };
+  if (fast && first) state.mode = 'fast';
   const nextName = r === 1 ? 'во 2 тур' : 'в финал';
   const isDone = (w) => (final || first ? my.get(w.id)?.value != null : my.has(w.id));
   const catOf = () => cats.find((c) => c.key === state.cat);
@@ -682,7 +687,7 @@ async function pageJury(token) {
       <div class="jury-total" id="total"></div></div>
     <div class="card ${canVote ? '' : 'warn'}">${esc(intro)}${!canVote && R >= 1 && R <= 3 ? `<br><b>${esc(st.vote_block)}</b>` : ''}</div>
     <div class="chips" id="cats"></div>
-    <div class="toolbar"><div class="seg"><button data-mode="one">По одной</button>${first ? '<button data-mode="fast">⚡ Быстро</button>' : ''}<button data-mode="grid">Все работы</button></div>
+    <div class="toolbar"><div class="seg"><button data-mode="one">По одной</button>${first && fast ? '<button data-mode="fast">⚡ Быстро</button>' : ''}<button data-mode="grid">Все работы</button></div>
       <label class="check small"><input type="checkbox" id="auto" checked> переходить к следующей после голоса</label></div>
     <div id="pane"></div>`, { nav: false });
 
@@ -833,14 +838,15 @@ async function pageJury(token) {
 
   // быстрый режим: обе фотографии и две кнопки сразу в списке; показываем порциями, чтобы не грузить всё разом
   function drawFast(pane, list) {
-    const todo = list.filter((w) => !isDone(w)), rows = todo.slice(0, 12);
+    const rank = (w) => ({ n: 0, s: 1 }[hint.get(w.id)] ?? 2); // сначала помеченные
+    const todo = list.filter((w) => !isDone(w)).sort((a, b) => rank(a) - rank(b)), rows = todo.slice(0, 12);
     const prev = (w) => (r < 2 || mine1.get(w.id) == null ? ''
       : `<span class="${mine1.get(w.id) ? 'ok-text' : 'warn-text'}">в 1 туре вы решили: ${mine1.get(w.id) ? '✔ проходит' : '✖ не проходит'}</span>`);
     const img = (u) => (u ? `<img ${tsrc(u)} data-zoom="${esc(u)}" alt="">` : '<div class="muted center">нет фото</div>');
     pane.innerHTML = `<div class="card"><b>Без решения: <span id="fleft">${todo.length}</span></b>
         <small class="muted">Повторное нажатие снимает выбор. Нажмите на фото, чтобы увеличить.</small>
         ${canVote && list.length <= 10 && todo.length ? `<p><button class="btn small" id="fall">✔ Вся группа проходит (${todo.length})</button></p>` : ''}</div>
-      ${rows.map((w) => `<div class="card fast" data-w="${w.id}"><div class="fast-cap"><b>№${w.id} ${esc(w.title || '')}</b>${w.age ? ` <span class="muted">· возраст: ${esc(w.age)}</span>` : ''} ${prev(w)}</div>
+      ${rows.map((w) => `<div class="card fast" data-w="${w.id}"><div class="fast-cap"><b>№${w.id} ${esc(w.title || '')}</b>${w.age ? ` <span class="muted">· возраст: ${esc(w.age)}</span>` : ''} ${prev(w)}${HINT[hint.get(w.id)] ? `<br><b class="${HINT[hint.get(w.id)][0]}">${HINT[hint.get(w.id)][1]}</b>` : ''}</div>
         <div class="fast-ph">${img(w.photo1)}${img(w.photo2)}</div>
         <div class="pass-btns"><button class="one-btn" data-v="1" ${canVote ? '' : 'disabled'}>✔ Проходит</button><button class="one-btn no" data-v="0" ${canVote ? '' : 'disabled'}>✖ Не проходит</button></div></div>`).join('')}
       <div class="card center">${rows.length ? '<button class="btn big" id="fnext">Дальше ⏭</button>' : '<b>✔ В этой группе всё решено.</b> Выберите следующую цветную кнопку вверху.'}</div>`;
