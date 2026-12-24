@@ -1,4 +1,4 @@
-import { api, isDemo, aggregate } from './api.js?v=20261222a';
+import { api, isDemo, aggregate } from './api.js?v=20261224a';
 
 // ============================================================ утилиты
 const $ = (s, r = document) => r.querySelector(s);
@@ -241,10 +241,10 @@ const PARTNERS_HTML = `<section class="partners">
     <a class="partner" href="https://www.pletenevo.ru" target="_blank" rel="noopener" title="Сайт усадьбы Плетнёво"><img src="img/pletnevo.webp" alt="Усадьба Плетнёво" loading="lazy">
       <span class="pcap"><b>Усадьба Плетнёво</b><span>фермерское хозяйство</span></span></a>
     <div class="partners-amp">✦</div>
-    <a class="partner" href="https://troickiy76.cerkov.ru/letopis/" target="_blank" rel="noopener" title="Сайт Троицкого храма"><img src="img/troitsa.webp?v=20261222a" alt="Троицкий храм в Троице" loading="lazy">
+    <a class="partner" href="https://troickiy76.cerkov.ru/letopis/" target="_blank" rel="noopener" title="Сайт Троицкого храма"><img src="img/troitsa.webp?v=20261224a" alt="Троицкий храм в Троице" loading="lazy">
       <span class="pcap"><b>Троицкий храм</b><span>село Троица</span></span></a>
     <div class="partners-amp">✦</div>
-    <div class="partner"><img src="img/dk.webp?v=20261222a" alt="Троицкий Дом культуры" loading="lazy">
+    <div class="partner"><img src="img/dk.webp?v=20261224a" alt="Троицкий Дом культуры" loading="lazy">
       <span class="pcap"><b>Троицкий Дом культуры</b><span>село Троица</span></span></div>
   </div></section>`;
 async function pageHome() {
@@ -649,6 +649,7 @@ async function pageJury(token) {
   const nextName = r === 1 ? 'во 2 тур' : 'в финал';
   const isDone = (w) => (final || first ? my.get(w.id)?.value != null : my.has(w.id));
   const catOf = () => cats.find((c) => c.key === state.cat);
+  const mine1 = new Map(st.votes.filter((v) => v.round === 1).map((v) => [v.work_id, v.value])); // своё решение в 1 туре
   // голоса других членов жюри (если база ещё не обновлена — просто не показываем)
   let others = { jurors: [], votes: [] };
   const loadOthers = async () => { try { others = await api.juryOthers(token); } catch { /* нет функции — пропускаем */ } };
@@ -681,7 +682,7 @@ async function pageJury(token) {
       <div class="jury-total" id="total"></div></div>
     <div class="card ${canVote ? '' : 'warn'}">${esc(intro)}${!canVote && R >= 1 && R <= 3 ? `<br><b>${esc(st.vote_block)}</b>` : ''}</div>
     <div class="chips" id="cats"></div>
-    <div class="toolbar"><div class="seg"><button data-mode="one">По одной</button><button data-mode="grid">Все работы</button></div>
+    <div class="toolbar"><div class="seg"><button data-mode="one">По одной</button>${first ? '<button data-mode="fast">⚡ Быстро</button>' : ''}<button data-mode="grid">Все работы</button></div>
       <label class="check small"><input type="checkbox" id="auto" checked> переходить к следующей после голоса</label></div>
     <div id="pane"></div>`, { nav: false });
 
@@ -716,6 +717,7 @@ async function pageJury(token) {
       return;
     }
     pane.onclick = null;
+    if (state.mode === 'fast') return drawFast(pane, list);
     let i = state.idx[slot()];
     if (i == null) { i = list.findIndex((w) => !isDone(w)); if (i < 0) i = 0; }
     i = Math.max(0, Math.min(i, list.length - 1));
@@ -827,6 +829,45 @@ async function pageJury(token) {
       after();
     }));
     if ($('#clear')) $('#clear').onclick = async () => { if (await save(null)) drawPane(); };
+  }
+
+  // быстрый режим: обе фотографии и две кнопки сразу в списке; показываем порциями, чтобы не грузить всё разом
+  function drawFast(pane, list) {
+    const todo = list.filter((w) => !isDone(w)), rows = todo.slice(0, 12);
+    const prev = (w) => (r < 2 || mine1.get(w.id) == null ? ''
+      : `<span class="${mine1.get(w.id) ? 'ok-text' : 'warn-text'}">в 1 туре вы решили: ${mine1.get(w.id) ? '✔ проходит' : '✖ не проходит'}</span>`);
+    const img = (u) => (u ? `<img ${tsrc(u)} data-zoom="${esc(u)}" alt="">` : '<div class="muted center">нет фото</div>');
+    pane.innerHTML = `<div class="card"><b>Без решения: <span id="fleft">${todo.length}</span></b>
+        <small class="muted">Повторное нажатие снимает выбор. Нажмите на фото, чтобы увеличить.</small>
+        ${canVote && list.length <= 10 && todo.length ? `<p><button class="btn small" id="fall">✔ Вся группа проходит (${todo.length})</button></p>` : ''}</div>
+      ${rows.map((w) => `<div class="card fast" data-w="${w.id}"><div class="fast-cap"><b>№${w.id} ${esc(w.title || '')}</b>${w.age ? ` <span class="muted">· возраст: ${esc(w.age)}</span>` : ''} ${prev(w)}</div>
+        <div class="fast-ph">${img(w.photo1)}${img(w.photo2)}</div>
+        <div class="pass-btns"><button class="one-btn" data-v="1" ${canVote ? '' : 'disabled'}>✔ Проходит</button><button class="one-btn no" data-v="0" ${canVote ? '' : 'disabled'}>✖ Не проходит</button></div></div>`).join('')}
+      <div class="card center">${rows.length ? '<button class="btn big" id="fnext">Дальше ⏭</button>' : '<b>✔ В этой группе всё решено.</b> Выберите следующую цветную кнопку вверху.'}</div>`;
+    const vote = async (w, v) => {
+      await api.juryVote(token, w.id, v);
+      my.set(w.id, { ...my.get(w.id), work_id: w.id, round: r, value: v });
+    };
+    const again = () => { drawPane(); $('#pane').scrollIntoView(); };
+    if ($('#fnext')) $('#fnext').onclick = again;
+    if ($('#fall')) $('#fall').onclick = async () => {
+      const left = list.filter((w) => !isDone(w));
+      if (!confirm(`Поставить «Проходит» всем работам группы без решения (${left.length})?`)) return;
+      try { for (const w of left) await vote(w, 1); toast('Вся группа проходит'); } catch (e) { showErr(e); }
+      again();
+    };
+    pane.onclick = async (e) => {
+      const b = e.target.closest('.fast [data-v]'); if (!b || b.disabled) return;
+      const card = b.closest('.fast'), w = list.find((x) => x.id === Number(card.dataset.w)), btns = $$('[data-v]', card);
+      const v = my.get(w.id)?.value === Number(b.dataset.v) ? null : Number(b.dataset.v);
+      btns.forEach((x) => (x.disabled = true));
+      try { await vote(w, v); } catch (er) { showErr(er); }
+      const cur = my.get(w.id)?.value;
+      btns.forEach((x) => { x.disabled = false; x.classList.toggle('on', cur === Number(x.dataset.v)); });
+      card.classList.toggle('decided', cur != null);
+      if ($('#fleft')) $('#fleft').textContent = list.filter((x) => !isDone(x)).length;
+      drawHead();
+    };
   }
 
   $('#cats').onclick = (e) => {

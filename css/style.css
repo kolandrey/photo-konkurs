@@ -281,3 +281,11 @@ a.partner:hover { box-shadow: 0 8px 24px rgba(92, 74, 42, .22); }
 .vote-bar .score-title { margin: 0 0 6px; } .vote-bar .scores { margin-bottom: 0; gap: 6px; }
 .vote-bar + .score-box { border-top: 0; margin-top: 4px; }
 @media (max-width: 680px) { .vote-bar { margin-left: -14px; margin-right: -14px; padding-left: 10px; padding-right: 10px; } .vote-bar .one-btn { font-size: .98rem; } }
+
+/* быстрый режим голосования */
+.fast { padding: 12px; } .fast.decided { opacity: .6; }
+.fast-cap { margin-bottom: 8px; }
+.fast-ph { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 10px; align-items: center; }
+.fast-ph img { width: 100%; height: 46vh; max-height: 420px; object-fit: contain; background: #f1ede6; border-radius: 8px; cursor: zoom-in; }
+.fast .pass-btns { grid-template-columns: 1fr 1fr; } .fast .one-btn { padding: 12px 8px; font-size: 1rem; }
+@media (max-width: 680px) { .fast-ph img { height: 32vh; } }
