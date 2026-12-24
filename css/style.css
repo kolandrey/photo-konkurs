@@ -289,3 +289,4 @@ a.partner:hover { box-shadow: 0 8px 24px rgba(92, 74, 42, .22); }
 .fast-ph img { width: 100%; height: 46vh; max-height: 420px; object-fit: contain; background: #f1ede6; border-radius: 8px; cursor: zoom-in; }
 .fast .pass-btns { grid-template-columns: 1fr 1fr; } .fast .one-btn { padding: 12px 8px; font-size: 1rem; }
 @media (max-width: 680px) { .fast-ph img { height: 32vh; } }
+.fast .one-btn.sug { outline: 3px dashed var(--ok); outline-offset: -3px; } .fast .one-btn.no.sug { outline-color: var(--err); }
