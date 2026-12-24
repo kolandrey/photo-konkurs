@@ -1,4 +1,4 @@
-import { api, isDemo, aggregate } from './api.js?v=20261224d';
+import { api, isDemo, aggregate } from './api.js?v=20261224e';
 
 // ============================================================ утилиты
 const $ = (s, r = document) => r.querySelector(s);
@@ -116,13 +116,20 @@ const roundTitle = (r) => r <= 0 ? 'Голосование ещё не нача�
 const roundShort = (r) => (r === 3 ? 'финал' : r + ' тур');
 const thresholdOf = (s, jurors, r) => { const v = r === 1 ? s.pass1 : s.pass2; return v > 0 ? v : Math.floor(jurors / 2) + 1; };
 
-// Категории = возрастные группы; номинации внутри группы оцениваются вместе: [{key, title, works}]
-function categories(noms, groups, works) {
+// Возрастные группы: [{key, title, works}]
+function ageGroups(groups, works) {
   const known = (w) => groups.includes(w.age_group || '');
   const out = groups.map((g) => ({ key: g, title: g, works: works.filter((w) => w.age_group === g) }));
   const rest = works.filter((w) => !known(w));
   if (rest.length) out.push({ key: '*', title: groups.length ? 'Без возрастной группы' : 'Все работы', works: rest });
   return out.filter((c) => c.works.length);
+}
+// Категории, в которых раздаются места = возрастная группа + номинация (Школьники 7–12 · Храмы): [{key, title, works}]
+function categories(noms, groups, works) {
+  const nomOf = (w) => noms.find((n) => w.nominations.includes(n.id))?.id ?? 0;
+  return ageGroups(groups, works).flatMap((g) => [...noms, { id: 0, title: 'без номинации' }]
+    .map((n) => ({ key: g.key + '|' + n.id, title: `${g.title} · ${n.title}`, works: g.works.filter((w) => nomOf(w) === n.id) }))
+    .filter((c) => c.works.length));
 }
 const nomTitles = (w, noms) => noms.filter((n) => w.nominations.includes(n.id)).map((n) => n.title).join(', ');
 
@@ -182,7 +189,7 @@ function finalPlaces(list, sm, max = 10) {
   });
   return rows;
 }
-const FINAL_RULE = (max) => `В финале жюри ставит баллы от 1 до ${max}. Итог — среднее без самой высокой и самой низкой оценки. В каждой категории 1, 2 и 3 место; место дают при итоге не ниже ${MIN_PRIZE}; одному автору — не больше одного места.`;
+const FINAL_RULE = (max) => `В финале жюри ставит баллы от 1 до ${max}. Итог — среднее без самой высокой и самой низкой оценки. 1, 2 и 3 место — отдельно в каждой номинации каждой возрастной группы; место дают при итоге не ниже ${MIN_PRIZE}; одному автору — не больше одного места в номинации.`;
 const fmt = (v) => (v == null ? '—' : String(v).replace('.', ','));
 
 const workName = (w) => w.title ? `«${w.title}»` : `Работа №${w.id}`;
@@ -241,10 +248,10 @@ const PARTNERS_HTML = `<section class="partners">
     <a class="partner" href="https://www.pletenevo.ru" target="_blank" rel="noopener" title="Сайт усадьбы Плетнёво"><img src="img/pletnevo.webp" alt="Усадьба Плетнёво" loading="lazy">
       <span class="pcap"><b>Усадьба Плетнёво</b><span>фермерское хозяйство</span></span></a>
     <div class="partners-amp">✦</div>
-    <a class="partner" href="https://troickiy76.cerkov.ru/letopis/" target="_blank" rel="noopener" title="Сайт Троицкого храма"><img src="img/troitsa.webp?v=20261224d" alt="Троицкий храм в Троице" loading="lazy">
+    <a class="partner" href="https://troickiy76.cerkov.ru/letopis/" target="_blank" rel="noopener" title="Сайт Троицкого храма"><img src="img/troitsa.webp?v=20261224e" alt="Троицкий храм в Троице" loading="lazy">
       <span class="pcap"><b>Троицкий храм</b><span>село Троица</span></span></a>
     <div class="partners-amp">✦</div>
-    <div class="partner"><img src="img/dk.webp?v=20261224d" alt="Троицкий Дом культуры" loading="lazy">
+    <div class="partner"><img src="img/dk.webp?v=20261224e" alt="Троицкий Дом культуры" loading="lazy">
       <span class="pcap"><b>Троицкий Дом культуры</b><span>село Троица</span></span></div>
   </div></section>`;
 async function pageHome() {
@@ -633,7 +640,7 @@ async function pageJury(token, fast = false, notes = '') {
   const canVote = !st.vote_block;
   const max = s.max_score;
   const my = new Map(st.votes.filter((v) => v.round === r).map((v) => [v.work_id, v]));
-  const cats = categories(st.nominations, groupsOf(s), st.works);
+  const cats = ageGroups(groupsOf(s), st.works);
   const state = { cat: ss.get('jury-cat'), nom: ss.get('jury-nom') ?? 'all', mode: 'one', idx: {}, auto: true };
   if (!cats.find((c) => c.key === state.cat)) state.cat = cats[0]?.key;
   // внутри категории — кнопки номинаций («Храмы», «Город и село»), чтобы голосовать по частям
@@ -1310,8 +1317,8 @@ function adminNoms({ pass, st, el, reload }) {
       <td></td><td><button class="btn small" data-a="save">＋ Добавить</button></td></tr>
     </tbody></table></div>
     <form class="card" id="gf"><h2>Возрастные группы</h2>
-      <p class="muted">Каждая работа относится к номинации и к группе. Голосование и места считаются отдельно в каждой
-        возрастной группе (номинации внутри группы оцениваются вместе). По одной группе на строку.</p>
+      <p class="muted">Каждая работа относится к номинации и к группе. Места считаются отдельно в каждой
+        номинации каждой возрастной группы. По одной группе на строку.</p>
       <textarea name="g" rows="5">${esc(st.groups.join('\n'))}</textarea>
       <p class="muted small">${st.groups.map((g) => `${esc(g)}: ${gcount(g)}`).join(' · ')}</p>
       <button class="btn">Сохранить группы</button></form>`;
@@ -1429,7 +1436,7 @@ function adminRounds({ pass, st, el, reload }) {
         В каждой категории одно 1-е, одно 2-е и одно 3-е место; место дают при итоге не ниже ${MIN_PRIZE}.
         Одному автору — не больше одного места в категории. При равном итоге выше тот, у кого больше среднее по всем оценкам,
         потом — больше оценок «${s.max_score}», потом «${s.max_score - 1}»; если и это равно — решает председатель жюри.</li>
-      <li>Категории — возрастные группы; номинации «Город и село» и «Храмы» внутри группы оцениваются вместе.
+      <li>Категория — это возрастная группа и номинация: например, «Школьники 7–12 лет · Храмы». В каждой свои 1, 2 и 3 место.
         Маленькую категорию можно сразу перевести в финал во вкладке «Итоги».</li>
       <li>Голосование идёт с момента, когда тур открыт. Когда все члены жюри проголосуют по всем работам тура
         (во 2 туре — просмотрят все работы), голосование закроется само; останется нажать «Завершить тур».</li>
