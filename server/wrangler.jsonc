@@ -1,0 +1,10 @@
+{
+  "name": "photo-konkurs",
+  "main": "src/index.js",
+  "compatibility_date": "2026-10-01",
+  // перенесённые фотографии (папка не хранится в git)
+  "assets": { "directory": "./public" },
+  "durable_objects": { "bindings": [{ "name": "CONTEST", "class_name": "Contest" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Contest"] }],
+  "observability": { "enabled": false }
+}

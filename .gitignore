@@ -7,3 +7,9 @@ video/*.jpg
 video/*.wav
 video/voice/
 video/voice_old/
+
+# сервер Cloudflare: зависимости, фотографии и секреты не публикуем
+server/node_modules/
+server/public/
+server/.wrangler/
+server/.dev.vars

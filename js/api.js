@@ -1,66 +1,48 @@
-// Слой доступа к данным: Supabase (боевой режим) или localStorage (демо).
+// Слой доступа к данным: сервер на Cloudflare (папка server) или localStorage (демо).
 const cfg = window.CONTEST_CONFIG || {};
-export const isDemo = !cfg.supabaseUrl || !cfg.supabaseKey;
+export const isDemo = !cfg.apiUrl;
 
-// ---------------------------------------------------------------- Supabase
+// ---------------------------------------------------------------- Сервер
 function remoteApi() {
-  const url = cfg.supabaseUrl.replace(/\/+$/, '');
-  const key = cfg.supabaseKey;
-  const headers = (extra = {}) => {
-    const h = { apikey: key, ...extra };
-    if (key.startsWith('eyJ')) h.Authorization = 'Bearer ' + key;
-    return h;
-  };
+  const url = cfg.apiUrl.replace(/\/+$/, '');
 
-  async function rpc(fn, params = {}) {
+  async function send(path, options, failText) {
     let r;
-    try {
-      r = await fetch(`${url}/rest/v1/rpc/${fn}`, {
-        method: 'POST',
-        headers: headers({ 'Content-Type': 'application/json' }),
-        body: JSON.stringify(params),
-      });
-    } catch (e) {
-      throw new Error('Нет связи с сервером. Проверьте интернет.');
-    }
+    try { r = await fetch(url + path, { method: 'POST', ...options }); }
+    catch (e) { throw new Error('Нет связи с сервером. Проверьте интернет.'); }
     const text = await r.text();
     let data = null;
-    try { data = text ? JSON.parse(text) : null; } catch { data = text; }
-    if (!r.ok) throw new Error((data && data.message) || `Ошибка сервера (${r.status})`);
-    // название конкурса по умолчанию — «Связь времён» (если в настройках осталось просто «Фотоконкурс»)
-    if (data && data.settings && /^\s*фотоконкурс\s*$/i.test(data.settings.title || '')) data.settings.title = 'Фотоконкурс «Связь времён»';
+    try { data = text ? JSON.parse(text) : null; } catch { data = null; }
+    if (!r.ok) throw new Error((data && data.message) || `${failText} (${r.status})`);
     return data;
   }
 
   return {
-    rpc,
+    async rpc(fn, params = {}) {
+      const data = await send('/rpc/' + fn, { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(params) }, 'Ошибка сервера');
+      // название конкурса по умолчанию — «Связь времён» (если в настройках осталось просто «Фотоконкурс»)
+      if (data && data.settings && /^\s*фотоконкурс\s*$/i.test(data.settings.title || '')) data.settings.title = 'Фотоконкурс «Связь времён»';
+      return data;
+    },
     // Фото кладётся в двух размерах: «…-f.jpg» (полное) и «…-t.jpg» (уменьшенная копия для плиток и списков).
-    // Браузер может хранить их у себя год — меньше повторных скачиваний с Supabase.
     async uploadPhoto(blob, thumb) {
       const base = `${new Date().toISOString().slice(0, 10)}/${crypto.randomUUID()}`;
-      const put = async (b, path) => {
-        const r = await fetch(`${url}/storage/v1/object/photos/${path}`, {
-          method: 'POST',
-          headers: headers({ 'Content-Type': b.type || 'image/jpeg', 'x-upsert': 'false', 'cache-control': 'max-age=31536000' }),
-          body: b,
-        });
-        if (!r.ok) {
-          let msg = `Не удалось загрузить фото (${r.status})`;
-          try { msg = (await r.json()).message || msg; } catch {}
-          throw new Error(msg);
-        }
-      };
-      if (!thumb) { await put(blob, base + '.jpg'); return `${url}/storage/v1/object/public/photos/${base}.jpg`; }
-      await put(blob, base + '-f.jpg');
+      let pass = null;
+      try { pass = sessionStorage.getItem('konkurs-admin-pass'); } catch {}
+      // когда приём закрыт, фото может добавить только администратор
+      const put = (b, path) => send('/photo?path=' + encodeURIComponent(path), {
+        headers: { 'Content-Type': 'image/jpeg', ...(pass ? { 'x-admin-pass': encodeURIComponent(pass) } : {}) }, body: b }, 'Не удалось загрузить фото');
+      if (!thumb) return (await put(blob, base + '.jpg')).url;
+      const full = await put(blob, base + '-f.jpg');
       try { await put(thumb, base + '-t.jpg'); } catch (e) { console.warn('уменьшенная копия не загрузилась', e); }
-      return `${url}/storage/v1/object/public/photos/${base}-f.jpg`;
+      return full.url;
     },
   };
 }
 
 
 // ---------------------------------------------------------------- Демо
-// Повторяет логику функций из supabase/schema.sql, но хранит всё в браузере.
+// Повторяет логику функций из server/src/index.js, но хранит всё в браузере.
 function demoApi() {
   const KEY = 'photo-konkurs-demo-v2';
   const svg = (label, c1, c2, emoji) =>
