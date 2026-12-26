@@ -80,6 +80,12 @@ export class Contest extends DurableObject {
       else if (k.startsWith('w:')) this.works.set(d.id, d);
       else if (k.startsWith('v:')) this.votes.set(k.slice(2), d);
     }
+    // «Рождественский костюм», 26.12.2026: возраст до 18 лет и третья группа. Выполняется один раз.
+    if (this.settings?.age_groups === 'До 7 лет\nОт 7 до 15 лет' && ![...this.sql.exec("select 1 from kv where k = 'mig:groups18'")].length) {
+      this.put('mig:groups18', true);
+      this.saveSettings({ age_groups: 'До 7 лет\n7–14 лет\n15–17 лет',
+        intro: this.settings.intro === 'Для детей от 0 до 15 лет' ? 'Для детей и подростков до 18 лет' : this.settings.intro });
+    }
   }
   put(k, d) { this.sql.exec('insert into kv (k, v) values (?, ?) on conflict (k) do update set v = excluded.v', k, JSON.stringify(d)); }
   del(k) { this.sql.exec('delete from kv where k = ?', k); }
