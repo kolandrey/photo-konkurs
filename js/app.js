@@ -1,4 +1,4 @@
-import { api, isDemo, aggregate, storeKey } from './api.js?v=20261226b';
+import { api, isDemo, aggregate, storeKey } from './api.js?v=20261226c';
 
 // ============================================================ утилиты
 const $ = (s, r = document) => r.querySelector(s);
@@ -254,10 +254,10 @@ const PARTNERS_HTML = `<section class="partners">
     <a class="partner" href="https://www.pletenevo.ru" target="_blank" rel="noopener" title="Сайт усадьбы Плетнёво"><img src="${IMG}pletnevo.webp" alt="Усадьба Плетнёво" loading="lazy">
       <span class="pcap"><b>Усадьба Плетнёво</b><span>фермерское хозяйство</span></span></a>
     <div class="partners-amp">✦</div>
-    <a class="partner" href="https://troickiy76.cerkov.ru/letopis/" target="_blank" rel="noopener" title="Сайт Троицкого храма"><img src="${IMG}troitsa.webp?v=20261226b" alt="Троицкий храм в Троице" loading="lazy">
+    <a class="partner" href="https://troickiy76.cerkov.ru/letopis/" target="_blank" rel="noopener" title="Сайт Троицкого храма"><img src="${IMG}troitsa.webp?v=20261226c" alt="Троицкий храм в Троице" loading="lazy">
       <span class="pcap"><b>Троицкий храм</b><span>село Троица</span></span></a>
     <div class="partners-amp">✦</div>
-    <div class="partner"><img src="${IMG}dk.webp?v=20261226b" alt="Троицкий Дом культуры" loading="lazy">
+    <div class="partner"><img src="${IMG}dk.webp?v=20261226c" alt="Троицкий Дом культуры" loading="lazy">
       <span class="pcap"><b>Троицкий Дом культуры</b><span>село Троица</span></span></div>
   </div></section>`;
 async function pageHome() {
@@ -447,16 +447,12 @@ function workFormHtml(w, noms, groups, { admin = false } = {}) {
         ${esc(n.title)}${n.description ? ` <small class="muted">— ${esc(n.description)}</small>` : ''}</label>`).join('')}
     </fieldset>` : ''}
     ${admin ? `<label>Контакт для связи (телефон, e-mail)<input name="contact" maxlength="1000" value="${esc(w.contact)}"></label>`
-    : `${KIDS ? `<label>Родитель или законный представитель (имя и фамилия) *<input name="parent" required maxlength="150" autocomplete="name">
-      <small class="muted">Заявку подаёт взрослый. Видно только организаторам</small></label>
-    <label>Населённый пункт *<input name="town" required maxlength="100" placeholder="например, село Троица"></label>
-    <label>Почтовый адрес с индексом<input name="address" maxlength="250" autocomplete="street-address">
-      <small class="muted">По желанию: нужен, чтобы отправить приз за 1–3 место. Виден только организаторам</small></label>` : ''}<label>Электронная почта *<input name="email" type="email" maxlength="150" autocomplete="email" required placeholder="name@mail.ru">
+    : `<label>Электронная почта *<input name="email" type="email" maxlength="150" autocomplete="email" required placeholder="name@mail.ru">
       <small class="muted">${KIDS ? 'Сюда придёт электронный сертификат или диплом' : 'Обязательно. Для детей — почта родителя'}. Видна только организаторам</small></label>
-    <label>Телефон<input name="phone" type="tel" maxlength="40" autocomplete="tel">
-      <small class="muted">По желанию. Виден только организаторам</small></label>`}
-    <label>${KIDS ? 'Кого изображает костюм' : 'Название работы'} ${admin ? '' : '*'}<input name="title" maxlength="300" value="${esc(w.title)}" ${KIDS ? 'placeholder="например, Ангел, Пастушок, Волхв"' : ''} ${admin ? '' : 'required'}></label>
-    <label>${KIDS ? 'О костюме: кто делал, из чего' : 'Описание'} ${admin || KIDS ? '' : '*'}<textarea name="description" rows="4" maxlength="5000" ${admin || KIDS ? '' : 'required'}>${esc(w.description)}</textarea></label>
+    ${KIDS ? '' : `<label>Телефон<input name="phone" type="tel" maxlength="40" autocomplete="tel">
+      <small class="muted">По желанию. Виден только организаторам</small></label>`}`}
+    <label>${KIDS ? 'Название композиции' : 'Название работы'} ${admin ? '' : '*'}<input name="title" maxlength="300" value="${esc(w.title)}" ${KIDS ? 'placeholder="например, Рождественский ангел"' : ''} ${admin ? '' : 'required'}></label>
+    ${KIDS && !admin ? '' : `<label>Описание ${admin || KIDS ? '' : '*'}<textarea name="description" rows="4" maxlength="5000" ${admin || KIDS ? '' : 'required'}>${esc(w.description)}</textarea></label>`}
     <div class="row2 photos-pick">${photo(1, w.photo1, true)}${KIDS ? '' : photo(2, w.photo2, false)}</div>
     ${KIDS && !admin ? '<p class="muted small">Одна цветная фотография, снятая днём или при хорошем освещении. Выберите исходный снимок из телефона или фотоаппарата, а не скриншот и не картинку из мессенджера: победителям мы печатаем фото, и нужно хорошее качество.</p>' : ''}
     ${admin ? `<label class="check flag-incomplete"><input type="checkbox" name="incomplete" ${w.incomplete ? 'checked' : ''}> ⚠ Неполные данные <small class="muted">— строка будет подсвечена красным, пока не снимете галочку</small></label>
@@ -464,8 +460,9 @@ function workFormHtml(w, noms, groups, { admin = false } = {}) {
     ${admin ? `<label>Статус<select name="status">${Object.entries(STATUS).map(([k, v]) =>
       `<option value="${k}" ${(w.status || 'approved') === k ? 'selected' : ''}>${v}</option>`).join('')}</select></label>`
     : `<div class="consents">${KIDS ? `<label class="check"><input type="checkbox" name="agree_photo" required> Подтверждаю: фото снято днём или при хорошем освещении, не обработано в фотошопе и сделано без искусственного интеллекта; все, кто на снимке, в костюмах; это не герои Диснея и Голливуда и не военные костюмы *</label>
-      ` : ''}<label class="check"><input type="checkbox" name="agree_rules" required> ${KIDS ? 'Я законный представитель ребёнка, согласен(на) с условиями конкурса и публикацией фотографии с именем и возрастом. Если на снимке есть другие дети, их родители тоже согласны *' : 'Я согласен(на) с условиями конкурса и публикацией работ *'}</label>
-      <label class="check"><input type="checkbox" name="agree_pd" required> Я согласен(на) на обработку ${KIDS ? 'моих персональных данных и данных ребёнка' : 'персональных данных'} *</label></div>`}
+      ` : ''}<label class="check"><input type="checkbox" name="agree_rules" required> ${KIDS ? 'Я родитель или законный представитель ребёнка и согласен(на) с условиями конкурса *' : 'Я согласен(на) с условиями конкурса и публикацией работ *'}</label>
+      ${KIDS ? `<label class="check"><input type="checkbox" name="agree_publish" required> <span><b>Разрешаю публиковать фото ребёнка</b> с его именем, фамилией и возрастом. Если на снимке есть другие дети, их родители тоже разрешают *</span></label>
+      ` : ''}<label class="check"><input type="checkbox" name="agree_pd" required> Я согласен(на) на обработку ${KIDS ? 'моих персональных данных и данных ребёнка' : 'персональных данных'} *</label></div>`}
     <div class="progress hidden"><div></div></div>
     <button class="btn big" type="submit">${admin ? 'Сохранить' : 'Отправить работу'}</button>
   </form>`;
@@ -565,9 +562,9 @@ async function readWorkForm(form, existing = {}, { requireNom = false } = {}) {
   if (form.agree_rules) { // форма участника
     const email = (fd.get('email') || '').trim();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) throw new Error('Укажите электронную почту (например, name@mail.ru)');
-    if (!fd.get('title').trim()) throw new Error(KIDS ? 'Напишите, кого изображает костюм' : 'Укажите название работы');
+    if (!fd.get('title').trim()) throw new Error(KIDS ? 'Укажите название композиции' : 'Укажите название работы');
     if (!KIDS && !fd.get('description').trim()) throw new Error('Добавьте описание работы');
-    if (!form.agree_rules.checked || !form.agree_pd.checked || (form.agree_photo && !form.agree_photo.checked))
+    if (!form.agree_rules.checked || !form.agree_pd.checked || (form.agree_photo && !form.agree_photo.checked) || (form.agree_publish && !form.agree_publish.checked))
       throw new Error('Без согласия с условиями конкурса и на обработку персональных данных работа не принимается');
   }
   const bar = $('.progress', form);
@@ -597,8 +594,8 @@ async function readWorkForm(form, existing = {}, { requireNom = false } = {}) {
     if (!urls[0] && urls[1]) { urls[0] = urls[1]; urls[1] = null; }
     return {
       ...existing,
-      author: fd.get('author').trim().replace(/\s+/g, ' '), age: fd.get('age').trim(), contact: fd.has('email') ? [fd.get('email'), fd.get('phone'), fd.get('parent') && 'родитель: ' + fd.get('parent'), fd.get('town'), fd.get('address') && 'адрес: ' + fd.get('address')].map((x) => (x || '').trim()).filter(Boolean).join(', ') : (fd.get('contact') || '').trim(),
-      title: fd.get('title').trim(), description: fd.get('description').trim(), age_group: (fd.get('age_group') ?? existing.age_group ?? groupByAge(fd.get('age')) ?? '').trim(),
+      author: fd.get('author').trim().replace(/\s+/g, ' '), age: fd.get('age').trim(), contact: fd.has('email') ? [fd.get('email'), fd.get('phone')].map((x) => (x || '').trim()).filter(Boolean).join(', ') : (fd.get('contact') || '').trim(),
+      title: fd.get('title').trim(), description: (fd.get('description') || '').trim(), age_group: (fd.get('age_group') ?? existing.age_group ?? groupByAge(fd.get('age')) ?? '').trim(),
       nominations: noms, photo1: urls[0], photo2: urls[1],
       status: fd.get('status') || existing.status,
     };
