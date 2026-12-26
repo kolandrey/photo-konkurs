@@ -1,4 +1,4 @@
-import { api, isDemo, aggregate, storeKey } from './api.js?v=20261226a';
+import { api, isDemo, aggregate, storeKey } from './api.js?v=20261226b';
 
 // ============================================================ утилиты
 const $ = (s, r = document) => r.querySelector(s);
@@ -254,10 +254,10 @@ const PARTNERS_HTML = `<section class="partners">
     <a class="partner" href="https://www.pletenevo.ru" target="_blank" rel="noopener" title="Сайт усадьбы Плетнёво"><img src="${IMG}pletnevo.webp" alt="Усадьба Плетнёво" loading="lazy">
       <span class="pcap"><b>Усадьба Плетнёво</b><span>фермерское хозяйство</span></span></a>
     <div class="partners-amp">✦</div>
-    <a class="partner" href="https://troickiy76.cerkov.ru/letopis/" target="_blank" rel="noopener" title="Сайт Троицкого храма"><img src="${IMG}troitsa.webp?v=20261226a" alt="Троицкий храм в Троице" loading="lazy">
+    <a class="partner" href="https://troickiy76.cerkov.ru/letopis/" target="_blank" rel="noopener" title="Сайт Троицкого храма"><img src="${IMG}troitsa.webp?v=20261226b" alt="Троицкий храм в Троице" loading="lazy">
       <span class="pcap"><b>Троицкий храм</b><span>село Троица</span></span></a>
     <div class="partners-amp">✦</div>
-    <div class="partner"><img src="${IMG}dk.webp?v=20261226a" alt="Троицкий Дом культуры" loading="lazy">
+    <div class="partner"><img src="${IMG}dk.webp?v=20261226b" alt="Троицкий Дом культуры" loading="lazy">
       <span class="pcap"><b>Троицкий Дом культуры</b><span>село Троица</span></span></div>
   </div></section>`;
 async function pageHome() {
@@ -458,12 +458,12 @@ function workFormHtml(w, noms, groups, { admin = false } = {}) {
     <label>${KIDS ? 'Кого изображает костюм' : 'Название работы'} ${admin ? '' : '*'}<input name="title" maxlength="300" value="${esc(w.title)}" ${KIDS ? 'placeholder="например, Ангел, Пастушок, Волхв"' : ''} ${admin ? '' : 'required'}></label>
     <label>${KIDS ? 'О костюме: кто делал, из чего' : 'Описание'} ${admin || KIDS ? '' : '*'}<textarea name="description" rows="4" maxlength="5000" ${admin || KIDS ? '' : 'required'}>${esc(w.description)}</textarea></label>
     <div class="row2 photos-pick">${photo(1, w.photo1, true)}${KIDS ? '' : photo(2, w.photo2, false)}</div>
-    ${KIDS && !admin ? '<p class="muted small">Одна цветная фотография, снятая днём. Выберите исходный снимок из телефона или фотоаппарата, а не скриншот и не картинку из мессенджера: победителям мы печатаем фото, и нужно хорошее качество.</p>' : ''}
+    ${KIDS && !admin ? '<p class="muted small">Одна цветная фотография, снятая днём или при хорошем освещении. Выберите исходный снимок из телефона или фотоаппарата, а не скриншот и не картинку из мессенджера: победителям мы печатаем фото, и нужно хорошее качество.</p>' : ''}
     ${admin ? `<label class="check flag-incomplete"><input type="checkbox" name="incomplete" ${w.incomplete ? 'checked' : ''}> ⚠ Неполные данные <small class="muted">— строка будет подсвечена красным, пока не снимете галочку</small></label>
     <label class="check"><input type="checkbox" name="dq" ${w.dq ? 'checked' : ''}> «Д» — дисквалифицирована <small class="muted">— снимается с голосования</small></label>` : ''}
     ${admin ? `<label>Статус<select name="status">${Object.entries(STATUS).map(([k, v]) =>
       `<option value="${k}" ${(w.status || 'approved') === k ? 'selected' : ''}>${v}</option>`).join('')}</select></label>`
-    : `<div class="consents">${KIDS ? `<label class="check"><input type="checkbox" name="agree_photo" required> Подтверждаю: фото снято днём, не обработано в фотошопе и сделано без искусственного интеллекта; все, кто на снимке, в костюмах; это не герои Диснея и Голливуда и не военные костюмы *</label>
+    : `<div class="consents">${KIDS ? `<label class="check"><input type="checkbox" name="agree_photo" required> Подтверждаю: фото снято днём или при хорошем освещении, не обработано в фотошопе и сделано без искусственного интеллекта; все, кто на снимке, в костюмах; это не герои Диснея и Голливуда и не военные костюмы *</label>
       ` : ''}<label class="check"><input type="checkbox" name="agree_rules" required> ${KIDS ? 'Я законный представитель ребёнка, согласен(на) с условиями конкурса и публикацией фотографии с именем и возрастом. Если на снимке есть другие дети, их родители тоже согласны *' : 'Я согласен(на) с условиями конкурса и публикацией работ *'}</label>
       <label class="check"><input type="checkbox" name="agree_pd" required> Я согласен(на) на обработку ${KIDS ? 'моих персональных данных и данных ребёнка' : 'персональных данных'} *</label></div>`}
     <div class="progress hidden"><div></div></div>
