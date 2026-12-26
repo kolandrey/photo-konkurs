@@ -10,14 +10,21 @@ const CORS = {
   'Access-Control-Allow-Headers': 'content-type, x-admin-pass',
   'Access-Control-Max-Age': '86400',
 };
+// Конкурсы: у каждого своя база. «Связь времён» — без приставки, остальные — «/имя/…» в адресе.
+const CONTESTS = ['kostum'];
+function split(pathname) {
+  const c = CONTESTS.find((x) => pathname.startsWith(`/${x}/`));
+  return c ? { contest: c, prefix: '/' + c, path: pathname.slice(c.length + 1) } : { contest: 'main', prefix: '', path: pathname };
+}
 const MAX_PHOTO = 1_900_000; // строка в SQLite — не больше 2 МБ
 
 export default {
   async fetch(req, env, ctx) {
     if (req.method === 'OPTIONS') return new Response(null, { headers: CORS });
     const url = new URL(req.url);
-    const db = env.CONTEST.get(env.CONTEST.idFromName('main'));
-    if (req.method === 'GET' && url.pathname.startsWith('/p/')) {
+    const { contest, path } = split(url.pathname);
+    const db = env.CONTEST.get(env.CONTEST.idFromName(contest));
+    if (req.method === 'GET' && path.startsWith('/p/')) {
       const hit = await caches.default.match(req);
       if (hit) return hit;
       const r = await db.fetch(req);
@@ -83,11 +90,12 @@ export class Contest extends DurableObject {
   // ---------- запросы
   async fetch(req) {
     const url = new URL(req.url);
-    this.origin = url.origin;
+    const { prefix, path } = split(url.pathname);
+    this.origin = url.origin + prefix; // адрес этого конкурса
     const json = (d, status = 200) => new Response(JSON.stringify(d ?? null), { status, headers: { ...CORS, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' } });
     try {
-      if (url.pathname.startsWith('/rpc/') && req.method === 'POST') {
-        const fn = url.pathname.slice(5);
+      if (path.startsWith('/rpc/') && req.method === 'POST') {
+        const fn = path.slice(5);
         if (!Object.hasOwn(RPC, fn)) return json({ message: 'Неизвестная функция' }, 404);
         if (!this.settings) fail('Сайт переезжает на новый сервер. Зайдите немного позже.');
         const p = await req.json();
@@ -97,15 +105,15 @@ export class Contest extends DurableObject {
         try { return json(this.ctx.storage.transactionSync(() => RPC[fn].call(this, p))); }
         catch (e) { this.load(); throw e; }
       }
-      if (url.pathname === '/photo' && req.method === 'POST') return json(await this.upload(req));
-      if (url.pathname.startsWith('/p/') && req.method === 'GET') {
-        const row = [...this.sql.exec('select type, data from photos where path = ?', url.pathname.slice(3))][0];
+      if (path === '/photo' && req.method === 'POST') return json(await this.upload(req));
+      if (path.startsWith('/p/') && req.method === 'GET') {
+        const row = [...this.sql.exec('select type, data from photos where path = ?', path.slice(3))][0];
         if (!row) return new Response('Нет такой фотографии', { status: 404, headers: CORS });
         return new Response(row.data, { headers: { ...CORS, 'Content-Type': row.type, 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'public, max-age=31536000, immutable' } });
       }
-      if (url.pathname === '/import' && req.method === 'POST') return json(await this.importAll(req));
-      if (url.pathname === '/setup') return await this.setup(req, url);
-      if (url.pathname === '/') return new Response('Сервер фотоконкурса работает.', { headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
+      if (path === '/import' && req.method === 'POST') return json(await this.importAll(req));
+      if (path === '/setup') return await this.setup(req, url);
+      if (path === '/') return new Response('Сервер фотоконкурса работает.', { headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
       return json({ message: 'Не найдено' }, 404);
     } catch (e) {
       if (!(e instanceof Err)) console.error(e.stack || e);
@@ -255,7 +263,7 @@ const RPC = {
     if (s.age_groups.trim() && !s.age_groups.split('\n').some((x) => x.trim() === g)) fail('Выберите возрастную группу');
     const id = this.nextId('work');
     this.saveWork({ id, author: str(p.p_author).trim().slice(0, 200), age: str(p.p_age, 50), age_group: g.slice(0, 100), reached: 1, dq: false, incomplete: false,
-      contact: str(p.p_contact, 500), title: str(p.p_title, 300), description: str(p.p_description, 5000), photo1: this.rel(p.p_photo1), photo2: this.rel(p.p_photo2) || null,
+      contact: str(p.p_contact, 1000), title: str(p.p_title, 300), description: str(p.p_description, 5000), photo1: this.rel(p.p_photo1), photo2: this.rel(p.p_photo2) || null,
       status: 'pending', created_at: new Date().toISOString(), nominations: this.cleanNoms(p.p_nominations) });
     return id;
   },

@@ -1,6 +1,8 @@
 // Слой доступа к данным: сервер на Cloudflare (папка server) или localStorage (демо).
 const cfg = window.CONTEST_CONFIG || {};
 export const isDemo = !cfg.apiUrl;
+// у каждого конкурса свои ключи в браузере, чтобы пароли и «кто я» не путались
+export const storeKey = (k) => (cfg.id ? cfg.id + '-' + k : k);
 
 // ---------------------------------------------------------------- Сервер
 function remoteApi() {
@@ -28,7 +30,7 @@ function remoteApi() {
     async uploadPhoto(blob, thumb) {
       const base = `${new Date().toISOString().slice(0, 10)}/${crypto.randomUUID()}`;
       let pass = null;
-      try { pass = sessionStorage.getItem('konkurs-admin-pass'); } catch {}
+      try { pass = sessionStorage.getItem(storeKey('konkurs-admin-pass')); } catch {}
       // когда приём закрыт, фото может добавить только администратор
       const put = (b, path) => send('/photo?path=' + encodeURIComponent(path), {
         headers: { 'Content-Type': 'image/jpeg', ...(pass ? { 'x-admin-pass': encodeURIComponent(pass) } : {}) }, body: b }, 'Не удалось загрузить фото');
@@ -378,6 +380,18 @@ export async function resizeImage(file, maxSide = 1800, quality = 0.85) {
 }
 
 
+// Основное фото. Если в конкурсе победителям печатают снимок (cfg.photoSide), храним его крупнее,
+// но в пределах того, что принимает сервер (1,9 МБ).
+async function mainPhoto(file) {
+  if (!cfg.photoSide) return resizeImage(file);
+  let b;
+  for (const [k, q] of [[1, 0.9], [1, 0.82], [0.85, 0.82], [0.7, 0.8], [0.55, 0.8]]) {
+    b = await resizeImage(file, Math.round(cfg.photoSide * k), q);
+    if (b.size <= 1_850_000) return b;
+  }
+  return resizeImage(file);
+}
+
 const impl = isDemo ? demoApi() : remoteApi();
 
 export const api = {
@@ -385,7 +399,7 @@ export const api = {
   submitWork: (w) => impl.rpc('submit_work', {
     p_author: w.author, p_age: w.age, p_contact: w.contact, p_title: w.title, p_description: w.description,
     p_photo1: w.photo1, p_photo2: w.photo2, p_nominations: w.nominations, p_group: w.age_group || '' }),
-  uploadPhoto: async (file) => impl.uploadPhoto(await resizeImage(file), isDemo ? null : await resizeImage(file, 480, 0.75)),
+  uploadPhoto: async (file) => impl.uploadPhoto(await mainPhoto(file), isDemo ? null : await resizeImage(file, 480, 0.75)),
   juryState: (token) => impl.rpc('jury_state', { p_token: token }),
   juryOthers: (token) => impl.rpc('jury_others', { p_token: token }),
   juryView: (token, workId) => impl.rpc('jury_view', { p_token: token, p_work: workId }),

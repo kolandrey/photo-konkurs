@@ -1,4 +1,4 @@
-import { api, isDemo, aggregate } from './api.js?v=20261225a';
+import { api, isDemo, aggregate, storeKey } from './api.js?v=20261226a';
 
 // ============================================================ утилиты
 const $ = (s, r = document) => r.querySelector(s);
@@ -13,6 +13,12 @@ document.addEventListener('error', (e) => {
   const t = e.target;
   if (t.tagName === 'IMG' && t.dataset.full && t.getAttribute('src') !== t.dataset.full) t.src = t.dataset.full;
 }, true);
+// настройки этого конкурса (js/config.js или страница конкурса, например kostum/index.html)
+const CFG = window.CONTEST_CONFIG || {};
+const KIDS = !!CFG.kids; // детский конкурс: заявку за ребёнка подаёт родитель, фотография одна
+// возрастная группа по возрасту: groupByAge = [[меньше скольких лет, 'группа'], …]
+const groupByAge = (age) => CFG.groupByAge?.find(([lim]) => (parseInt(age, 10) || 0) < lim)?.[1];
+const IMG = (CFG.assets || '') + 'img/';
 const mem = {};
 const ss = { // sessionStorage, который не падает в «песочницах»
   get: (k) => { try { return sessionStorage.getItem(k); } catch { return mem[k] ?? null; } },
@@ -128,7 +134,7 @@ function ageGroups(groups, works) {
 function categories(noms, groups, works) {
   const nomOf = (w) => noms.find((n) => w.nominations.includes(n.id))?.id ?? 0;
   return ageGroups(groups, works).flatMap((g) => [...noms, { id: 0, title: 'без номинации' }]
-    .map((n) => ({ key: g.key + '|' + n.id, title: `${g.title} · ${n.title}`, works: g.works.filter((w) => nomOf(w) === n.id) }))
+    .map((n) => ({ key: g.key + '|' + n.id, title: noms.length ? `${g.title} · ${n.title}` : g.title, works: g.works.filter((w) => nomOf(w) === n.id) }))
     .filter((c) => c.works.length));
 }
 const nomTitles = (w, noms) => noms.filter((n) => w.nominations.includes(n.id)).map((n) => n.title).join(', ');
@@ -189,7 +195,7 @@ function finalPlaces(list, sm, max = 10) {
   });
   return rows;
 }
-const FINAL_RULE = (max) => `В финале жюри ставит баллы от 1 до ${max}. Итог — среднее без самой высокой и самой низкой оценки. 1, 2 и 3 место — отдельно в каждой номинации каждой возрастной группы; место дают при итоге не ниже ${MIN_PRIZE}; одному автору — не больше одного места в номинации.`;
+const FINAL_RULE = (max) => `В финале жюри ставит баллы от 1 до ${max}. Итог — среднее без самой высокой и самой низкой оценки. 1, 2 и 3 место — отдельно в каждой ${KIDS ? '' : 'номинации каждой '}возрастной ${KIDS ? 'группе' : 'группы'}; место дают при итоге не ниже ${MIN_PRIZE}; одному автору — не больше одного места${KIDS ? '' : ' в номинации'}.`;
 const fmt = (v) => (v == null ? '—' : String(v).replace('.', ','));
 
 const workName = (w) => w.title ? `«${w.title}»` : `Работа №${w.id}`;
@@ -211,7 +217,7 @@ function shell(title, inner, { nav = true, live = false, bare = false } = {}) {
     Попробуйте: <a href="#/jury/demo">кабинет жюри</a> · <a href="#/live">ход голосования</a> · <a href="#/admin">администратор</a> (пароль <b>admin</b>)</div>` : '';
   document.body.classList.toggle('bare', bare);
   app.innerHTML = `${demo}
-    ${bare ? '' : `<header class="top"><a href="#/" class="brand">📷 ${esc(title)}</a>
+    ${bare ? '' : `<header class="top"><a href="#/" class="brand">${CFG.icon || '📷'} ${esc(title)}</a>
       ${nav ? `<nav><a href="#/">Главная</a>${live ? '<a href="#/live">Ход голосования</a>' : ''}<a href="#/submit">Подать работу</a></nav>` : ''}</header>`}
     <main>${inner}</main>
     <footer><div class="foot-partners">При поддержке фермерского хозяйства «Усадьба Плетнёво», Троицкого храма в селе Троица и Троицкого Дома культуры</div>
@@ -245,13 +251,13 @@ window.addEventListener('hashchange', () => { window.scrollTo(0, 0); route(); })
 const PARTNERS_HTML = `<section class="partners">
   <div class="partners-title"><span>Проект создан при поддержке</span></div>
   <div class="partners-row">
-    <a class="partner" href="https://www.pletenevo.ru" target="_blank" rel="noopener" title="Сайт усадьбы Плетнёво"><img src="img/pletnevo.webp" alt="Усадьба Плетнёво" loading="lazy">
+    <a class="partner" href="https://www.pletenevo.ru" target="_blank" rel="noopener" title="Сайт усадьбы Плетнёво"><img src="${IMG}pletnevo.webp" alt="Усадьба Плетнёво" loading="lazy">
       <span class="pcap"><b>Усадьба Плетнёво</b><span>фермерское хозяйство</span></span></a>
     <div class="partners-amp">✦</div>
-    <a class="partner" href="https://troickiy76.cerkov.ru/letopis/" target="_blank" rel="noopener" title="Сайт Троицкого храма"><img src="img/troitsa.webp?v=20261225a" alt="Троицкий храм в Троице" loading="lazy">
+    <a class="partner" href="https://troickiy76.cerkov.ru/letopis/" target="_blank" rel="noopener" title="Сайт Троицкого храма"><img src="${IMG}troitsa.webp?v=20261226a" alt="Троицкий храм в Троице" loading="lazy">
       <span class="pcap"><b>Троицкий храм</b><span>село Троица</span></span></a>
     <div class="partners-amp">✦</div>
-    <div class="partner"><img src="img/dk.webp?v=20261225a" alt="Троицкий Дом культуры" loading="lazy">
+    <div class="partner"><img src="${IMG}dk.webp?v=20261226a" alt="Троицкий Дом культуры" loading="lazy">
       <span class="pcap"><b>Троицкий Дом культуры</b><span>село Троица</span></span></div>
   </div></section>`;
 async function pageHome() {
@@ -262,8 +268,9 @@ async function pageHome() {
   let body = `<section class="hero card"><h1>${esc(s.title)}</h1>
     ${s.intro ? `<p class="intro">${esc(s.intro)}</p>` : ''}
     ${subOpen(s) && subUntil(s) ? `<p><b>${esc(untilText(s))}</b></p>` : ''}
-    <p>${subOpen(s) ? `<a class="btn big" href="#/submit">📤 Подать работу</a>` : `<span class="muted">Приём работ закрыт.</span>`}
+    <p>${subOpen(s) ? `<a class="btn big" href="#/submit">📤 Подать работу</a>` : `<span class="muted">${esc(CFG.closedText && !s.submissions_open && s.round < 1 ? CFG.closedText : 'Приём работ закрыт.')}</span>`}
     ${s.live_public ? ` <a class="btn big ghost" href="#/live">📊 Ход голосования</a>` : ''}</p></section>
+    ${CFG.rules ? `<section class="card"><h2>Условия конкурса</h2><ul class="rules">${CFG.rules.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></section>` : ''}
     ${PARTNERS_HTML}`;
 
   if (s.results_public && st.stats) {
@@ -342,7 +349,7 @@ async function pageLive(embed) {
     <div class="chips" id="lcats"></div><p class="muted" id="lsum"></p><div class="grid" id="lgrid"></div>
     <p class="muted small">Здесь только работы, принятые к участию. Если вашей работы нет — она ещё на проверке или не прошла отбор; напишите организаторам.</p>`,
   { live: true, bare: embed });
-  let cat = ss.get('live-cat');
+  let cat = ss.get(storeKey('live-cat'));
   let q = '';
   // поиск: все слова запроса должны встретиться в авторе / названии / номере
   const qWords = () => q.toLowerCase().replace(/ё/g, 'е').split(/[\s,.№#]+/).filter(Boolean);
@@ -401,7 +408,7 @@ async function pageLive(embed) {
   }
   draw();
   $('#lq', main).oninput = (e) => { q = e.target.value; draw(); };
-  $('#lcats', main).onclick = (e) => { const b = e.target.closest('.chip'); if (b) { cat = b.dataset.k; ss.set('live-cat', cat); draw(); } };
+  $('#lcats', main).onclick = (e) => { const b = e.target.closest('.chip'); if (b) { cat = b.dataset.k; ss.set(storeKey('live-cat'), cat); draw(); } };
   main.addEventListener('click', (e) => {
     const t = e.target.closest('[data-work]');
     if (t) showWork(st.works.find((w) => w.id === Number(t.dataset.work)), st.nominations);
@@ -421,36 +428,44 @@ function workFormHtml(w, noms, groups, { admin = false } = {}) {
     <label class="photo-pick ${url ? 'has' : ''}">
       <input type="file" accept="image/*" name="file${i}" ${req && !url ? 'required' : ''}>
       <img class="preview" ${url ? `src="${esc(url)}"` : ''} alt="">
-      <span class="ph">📷 ${i === 1 ? 'Фото 1' : 'Фото 2'}${req ? ' *' : ''}<br><small>нажмите, чтобы выбрать</small></span>
+      <span class="ph">📷 ${KIDS ? 'Фото' : i === 1 ? 'Фото 1' : 'Фото 2'}${req ? ' *' : ''}<br><small>нажмите, чтобы выбрать</small></span>
     </label>${admin ? `<button type="button" class="photo-del" data-i="${i}" title="Удалить это фото" aria-label="Удалить фото ${i}">✕</button>` : ''}</div>`;
   const gl = [...groups];
   if (w.age_group && !gl.includes(w.age_group)) gl.push(w.age_group);
   return `<form class="work-form">
     <div class="row2">
-      <label>Автор (имя и фамилия) *<input name="author" required maxlength="200" value="${esc(w.author)}" placeholder="например, Мария Иванова">
+      <label>${KIDS ? 'Имя и фамилия ребёнка (участника)' : 'Автор (имя и фамилия)'} *<input name="author" required maxlength="200" value="${esc(w.author)}" placeholder="например, Мария Иванова">
         ${admin ? '<span class="dup-hint"></span>' : ''}</label>
-      <label>Возраст<input name="age" maxlength="50" value="${esc(w.age)}" placeholder="например, 9 лет"></label>
+      ${KIDS && !admin ? `<label>Сколько лет ребёнку *<select name="age" required><option value="">— выберите —</option>
+        ${['до 1 года', ...Array.from({ length: CFG.maxAge }, (_, i) => `${i + 1} ${i === 0 ? 'год' : i < 4 ? 'года' : 'лет'}`)].map((a) => `<option>${a}</option>`).join('')}</select></label>`
+    : `<label>Возраст<input name="age" maxlength="50" value="${esc(w.age)}" placeholder="например, 9 лет"></label>`}
     </div>
-    ${gl.length ? `<label>Возрастная группа ${admin ? '' : '*'}<select name="age_group" ${admin ? '' : 'required'}>
+    ${gl.length && (admin || !CFG.groupByAge) ? `<label>Возрастная группа ${admin ? '' : '*'}<select name="age_group" ${admin ? '' : 'required'}>
       <option value="">— выберите —</option>${gl.map((g) => `<option ${w.age_group === g ? 'selected' : ''}>${esc(g)}</option>`).join('')}</select></label>` : ''}
     ${noms.length ? `<fieldset><legend>Номинация ${admin ? '' : '*'}</legend>
       ${noms.map((n) => `<label class="check"><input type="radio" name="nom" value="${n.id}" ${w.nominations.includes(n.id) ? 'checked' : ''} ${admin ? '' : 'required'}>
         ${esc(n.title)}${n.description ? ` <small class="muted">— ${esc(n.description)}</small>` : ''}</label>`).join('')}
     </fieldset>` : ''}
-    ${admin ? `<label>Контакт для связи (телефон, e-mail)<input name="contact" maxlength="300" value="${esc(w.contact)}"></label>`
-    : `<label>Электронная почта *<input name="email" type="email" maxlength="150" autocomplete="email" required placeholder="name@mail.ru">
-      <small class="muted">Обязательно. Для детей — почта родителя. Видна только организаторам</small></label>
+    ${admin ? `<label>Контакт для связи (телефон, e-mail)<input name="contact" maxlength="1000" value="${esc(w.contact)}"></label>`
+    : `${KIDS ? `<label>Родитель или законный представитель (имя и фамилия) *<input name="parent" required maxlength="150" autocomplete="name">
+      <small class="muted">Заявку подаёт взрослый. Видно только организаторам</small></label>
+    <label>Населённый пункт *<input name="town" required maxlength="100" placeholder="например, село Троица"></label>
+    <label>Почтовый адрес с индексом<input name="address" maxlength="250" autocomplete="street-address">
+      <small class="muted">По желанию: нужен, чтобы отправить приз за 1–3 место. Виден только организаторам</small></label>` : ''}<label>Электронная почта *<input name="email" type="email" maxlength="150" autocomplete="email" required placeholder="name@mail.ru">
+      <small class="muted">${KIDS ? 'Сюда придёт электронный сертификат или диплом' : 'Обязательно. Для детей — почта родителя'}. Видна только организаторам</small></label>
     <label>Телефон<input name="phone" type="tel" maxlength="40" autocomplete="tel">
       <small class="muted">По желанию. Виден только организаторам</small></label>`}
-    <label>Название работы ${admin ? '' : '*'}<input name="title" maxlength="300" value="${esc(w.title)}" ${admin ? '' : 'required'}></label>
-    <label>Описание ${admin ? '' : '*'}<textarea name="description" rows="4" maxlength="5000" ${admin ? '' : 'required'}>${esc(w.description)}</textarea></label>
-    <div class="row2 photos-pick">${photo(1, w.photo1, true)}${photo(2, w.photo2, false)}</div>
+    <label>${KIDS ? 'Кого изображает костюм' : 'Название работы'} ${admin ? '' : '*'}<input name="title" maxlength="300" value="${esc(w.title)}" ${KIDS ? 'placeholder="например, Ангел, Пастушок, Волхв"' : ''} ${admin ? '' : 'required'}></label>
+    <label>${KIDS ? 'О костюме: кто делал, из чего' : 'Описание'} ${admin || KIDS ? '' : '*'}<textarea name="description" rows="4" maxlength="5000" ${admin || KIDS ? '' : 'required'}>${esc(w.description)}</textarea></label>
+    <div class="row2 photos-pick">${photo(1, w.photo1, true)}${KIDS ? '' : photo(2, w.photo2, false)}</div>
+    ${KIDS && !admin ? '<p class="muted small">Одна цветная фотография, снятая днём. Выберите исходный снимок из телефона или фотоаппарата, а не скриншот и не картинку из мессенджера: победителям мы печатаем фото, и нужно хорошее качество.</p>' : ''}
     ${admin ? `<label class="check flag-incomplete"><input type="checkbox" name="incomplete" ${w.incomplete ? 'checked' : ''}> ⚠ Неполные данные <small class="muted">— строка будет подсвечена красным, пока не снимете галочку</small></label>
     <label class="check"><input type="checkbox" name="dq" ${w.dq ? 'checked' : ''}> «Д» — дисквалифицирована <small class="muted">— снимается с голосования</small></label>` : ''}
     ${admin ? `<label>Статус<select name="status">${Object.entries(STATUS).map(([k, v]) =>
       `<option value="${k}" ${(w.status || 'approved') === k ? 'selected' : ''}>${v}</option>`).join('')}</select></label>`
-    : `<div class="consents"><label class="check"><input type="checkbox" name="agree_rules" required> Я согласен(на) с условиями конкурса и публикацией работ *</label>
-      <label class="check"><input type="checkbox" name="agree_pd" required> Я согласен(на) на обработку персональных данных *</label></div>`}
+    : `<div class="consents">${KIDS ? `<label class="check"><input type="checkbox" name="agree_photo" required> Подтверждаю: фото снято днём, не обработано в фотошопе и сделано без искусственного интеллекта; все, кто на снимке, в костюмах; это не герои Диснея и Голливуда и не военные костюмы *</label>
+      ` : ''}<label class="check"><input type="checkbox" name="agree_rules" required> ${KIDS ? 'Я законный представитель ребёнка, согласен(на) с условиями конкурса и публикацией фотографии с именем и возрастом. Если на снимке есть другие дети, их родители тоже согласны *' : 'Я согласен(на) с условиями конкурса и публикацией работ *'}</label>
+      <label class="check"><input type="checkbox" name="agree_pd" required> Я согласен(на) на обработку ${KIDS ? 'моих персональных данных и данных ребёнка' : 'персональных данных'} *</label></div>`}
     <div class="progress hidden"><div></div></div>
     <button class="btn big" type="submit">${admin ? 'Сохранить' : 'Отправить работу'}</button>
   </form>`;
@@ -545,21 +560,21 @@ async function composePieces({ bmp, axis, segs, removed }) {
 async function readWorkForm(form, existing = {}, { requireNom = false } = {}) {
   const fd = new FormData(form);
   const noms = fd.getAll('nom').map(Number);
-  if (fd.get('author').trim().split(/\s+/).length < 2) throw new Error('Укажите имя и фамилию автора');
+  if (fd.get('author').trim().split(/\s+/).length < 2) throw new Error(KIDS ? 'Укажите имя и фамилию ребёнка' : 'Укажите имя и фамилию автора');
   if (requireNom && $$('input[name=nom]', form).length && !noms.length) throw new Error('Выберите номинацию');
   if (form.agree_rules) { // форма участника
     const email = (fd.get('email') || '').trim();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) throw new Error('Укажите электронную почту (например, name@mail.ru)');
-    if (!fd.get('title').trim()) throw new Error('Укажите название работы');
-    if (!fd.get('description').trim()) throw new Error('Добавьте описание работы');
-    if (!form.agree_rules.checked || !form.agree_pd.checked)
+    if (!fd.get('title').trim()) throw new Error(KIDS ? 'Напишите, кого изображает костюм' : 'Укажите название работы');
+    if (!KIDS && !fd.get('description').trim()) throw new Error('Добавьте описание работы');
+    if (!form.agree_rules.checked || !form.agree_pd.checked || (form.agree_photo && !form.agree_photo.checked))
       throw new Error('Без согласия с условиями конкурса и на обработку персональных данных работа не принимается');
   }
   const bar = $('.progress', form);
   const btn = $('button[type=submit]', form);
   btn.disabled = true;
   try {
-    const files = [form.file1.files[0], form.file2.files[0]];
+    const files = [form.file1.files[0], form.file2?.files[0]];
     const picks = $$('.photo-pick', form);
     const removed = picks.map((p) => p.dataset.removed === '1');
     const urls = [existing.photo1 || null, existing.photo2 || null].map((u, i) => (removed[i] ? null : u));
@@ -582,8 +597,8 @@ async function readWorkForm(form, existing = {}, { requireNom = false } = {}) {
     if (!urls[0] && urls[1]) { urls[0] = urls[1]; urls[1] = null; }
     return {
       ...existing,
-      author: fd.get('author').trim().replace(/\s+/g, ' '), age: fd.get('age').trim(), contact: fd.has('email') ? [fd.get('email').trim(), (fd.get('phone') || '').trim()].filter(Boolean).join(', ') : (fd.get('contact') || '').trim(),
-      title: fd.get('title').trim(), description: fd.get('description').trim(), age_group: (fd.get('age_group') ?? existing.age_group ?? '').trim(),
+      author: fd.get('author').trim().replace(/\s+/g, ' '), age: fd.get('age').trim(), contact: fd.has('email') ? [fd.get('email'), fd.get('phone'), fd.get('parent') && 'родитель: ' + fd.get('parent'), fd.get('town'), fd.get('address') && 'адрес: ' + fd.get('address')].map((x) => (x || '').trim()).filter(Boolean).join(', ') : (fd.get('contact') || '').trim(),
+      title: fd.get('title').trim(), description: fd.get('description').trim(), age_group: (fd.get('age_group') ?? existing.age_group ?? groupByAge(fd.get('age')) ?? '').trim(),
       nominations: noms, photo1: urls[0], photo2: urls[1],
       status: fd.get('status') || existing.status,
     };
@@ -603,7 +618,7 @@ async function pageSubmit() {
   }
   const main = shell(s.title, `<div class="narrow">${PARTNERS_HTML.replace('class="partners"', 'class="partners mini tiny"')}</div>
     <div class="card narrow"><h1>Подать работу</h1>
-    <p class="muted">Заполните форму и прикрепите фотографии работы. Поля со звёздочкой обязательны.</p>
+    <p class="muted">Заполните форму и прикрепите ${KIDS ? 'фотографию ребёнка в костюме' : 'фотографии работы'}. Поля со звёздочкой обязательны.</p>
     ${subUntil(s) ? `<p><b>${esc(untilText(s))}</b></p>` : ''}
     ${workFormHtml(null, st.nominations, groupsOf(s))}</div>`, { live: s.live_public });
   const form = $('form', main);
@@ -917,7 +932,7 @@ async function pageJury(token, fast = false, notes = '') {
 }
 
 // ============================================================ администратор
-const PASS_KEY = 'konkurs-admin-pass';
+const PASS_KEY = storeKey('konkurs-admin-pass');
 const TABS = { works: 'Работы', import: 'Загрузка пачкой', noms: 'Номинации и группы', jury: 'Жюри', rounds: 'Туры', results: 'Итоги', settings: 'Настройки' };
 
 // Перекидное табло («как на стадионе»): цифры пролистываются и встают на значение.
@@ -979,14 +994,14 @@ async function pageAdmin(tab) {
   $('#vote').onclick = () => {
     const js = st.jurors;
     if (!js.length) { toast('Сначала добавьте себя и других членов жюри во вкладке «Жюри»'); location.hash = '#/admin/jury'; return; }
-    const saved = js.find((j) => String(j.id) === localStorage.getItem('konkurs-me'));
+    const saved = js.find((j) => String(j.id) === localStorage.getItem(storeKey('konkurs-me')));
     if (saved) { location.hash = '#/jury/' + saved.token; return; }
     const m = modal(`<h2>Голосовать как…</h2><p class="muted">Выберите себя в списке жюри — откроется кабинет жюри с крупными фото и кнопками голосования.</p>
       <div class="chips">${js.map((j) => `<button class="chip" data-j="${j.id}">${esc(j.name)}</button>`).join('')}</div>`);
     m.el.onclick = (e) => {
       const b = e.target.closest('[data-j]'); if (!b) return;
       const j = js.find((x) => String(x.id) === b.dataset.j);
-      localStorage.setItem('konkurs-me', j.id); m.close(); location.hash = '#/jury/' + j.token;
+      localStorage.setItem(storeKey('konkurs-me'), j.id); m.close(); location.hash = '#/jury/' + j.token;
     };
   };
   const ctx = { pass, st, el: $('#tab', main), reload: () => pageAdmin(tab) };
@@ -1036,11 +1051,11 @@ function adminWorks({ pass, st, el, reload }) {
     $('#cnt').textContent = `Показано работ: ${list.length} из ${st.works.length}`;
     $('#list').innerHTML = list.map((w) => `<div class="wrow st-${w.status} ${w.incomplete ? 'incomplete' : ''} ${w.dq ? 'is-dq' : ''}" data-id="${w.id}">
       <img loading="lazy" ${tsrc(w.photo1)} data-zoom="${esc(w.photo1)}" alt="">
-      ${w.photo2 ? `<img loading="lazy" ${tsrc(w.photo2)} data-zoom="${esc(w.photo2)}" alt="">` : '<span class="noimg">нет 2-го фото</span>'}
+      ${w.photo2 ? `<img loading="lazy" ${tsrc(w.photo2)} data-zoom="${esc(w.photo2)}" alt="">` : KIDS ? '' : '<span class="noimg">нет 2-го фото</span>'}
       <div class="winfo"><b>№${w.id} ${esc(w.author)}${w.title ? ` <span class="muted">«${esc(w.title)}»</span>` : ''}</b>
         <span>${w.age ? esc(w.age) : ''}${w.contact ? (w.age ? ' · ' : '') + esc(w.contact) : ''}</span>
-        <span>${w.nominations.map((n) => `<span class="tag">${esc(nomTitle(n))}</span>`).join(' ') || '<span class="tag warn">нет номинации</span>'}
-          ${w.age_group ? `<span class="tag">${esc(w.age_group)}</span>` : '<span class="tag warn">нет группы</span>'}
+        <span>${w.nominations.map((n) => `<span class="tag">${esc(nomTitle(n))}</span>`).join(' ') || (st.nominations.length ? '<span class="tag warn">нет номинации</span>' : '')}
+          ${w.age_group ? `<span class="tag">${esc(w.age_group)}</span>` : st.groups.length ? '<span class="tag warn">нет группы</span>' : ''}
           ${w.status === 'approved' || w.dq ? stageHtml(w, R) : ''}
           ${w.incomplete ? '<span class="tag bad">⚠ неполные данные</span>' : ''}
           ${dupOf.get(w.id).length ? `<span class="tag bad" title="Работы с тем же автором">⚠ повтор: ${dupOf.get(w.id).map((d) => '№' + d.id).join(', ')}</span>` : ''}</span></div>
