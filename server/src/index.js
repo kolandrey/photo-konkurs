@@ -221,7 +221,7 @@ export class Contest extends DurableObject {
     return [...this.works.values()].filter((w) => (all || w.status === 'approved') && w.reached >= min).sort((a, b) => a.id - b.id)
       .map((w) => ({ id: w.id, author: hideAuthor ? null : w.author, age: w.age, age_group: w.age_group, reached: w.reached, dq: w.dq,
         incomplete: contacts ? w.incomplete : null, contact: contacts ? w.contact : null, title: w.title, description: w.description,
-        photo1: this.full(w.photo1), photo2: this.full(w.photo2), status: w.status, created_at: w.created_at,
+        photo1: this.full(w.photo1), photo2: this.full(w.photo2), status: w.status, tie: w.tie || 0, created_at: w.created_at,
         nominations: [...w.nominations].sort((a, b) => a - b) }));
   }
   *eachVote() {
@@ -258,7 +258,7 @@ const RPC = {
     const works = open || s.gallery_open ? this.worksJson(false, false, false, 1) : [];
     return { settings: s, vote_block: this.voteBlock(), jurors_count: this.jurors.length, nominations: this.nomsJson(),
       // пока «Ход голосования» и «Итоги» закрыты, посетители не видят, кто проходит дальше
-      works: open ? works : works.map(({ reached, dq, ...w }) => w), stats: open ? this.statsJson() : null };
+      works: open ? works : works.map(({ reached, dq, tie, ...w }) => w), stats: open ? this.statsJson() : null };
   },
   submit_work(p) {
     const s = this.settings;
@@ -353,6 +353,13 @@ const RPC = {
     return { moved, threshold: t };
   },
   admin_set_reached(p) { patchWorks(this, p.p_ids, { reached: clamp(Math.trunc(Number(p.p_reached)) || 1, 1, 3) }); return null; },
+  // Равные баллы: p_ids — все работы с равенством, p_order — выбранные председателем, по порядку. Пустой p_order снимает выбор.
+  admin_set_tie(p) {
+    const all = [...ids(p.p_ids)], order = [...ids(p.p_order)];
+    if (all.length < 2 || all.some((id) => !this.works.has(id)) || order.some((id) => !all.includes(id))) fail('Обновите страницу и попробуйте ещё раз');
+    for (const id of all) { const i = order.indexOf(id); this.saveWork({ ...this.works.get(id), tie: i < 0 ? 0 : all.length - i }); }
+    return null;
+  },
   admin_change_password() { return null; }, // обрабатывается отдельно, см. fetch
   admin_save_nomination(p) {
     const title = str(p.p_title).trim();

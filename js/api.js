@@ -243,6 +243,10 @@ function demoApi() {
       checkAdmin(p.p_pass);
       db.works.forEach((w) => { if (p.p_ids.includes(w.id)) w.reached = Math.min(Math.max(p.p_reached, 1), 3); });
     },
+    admin_set_tie(p) {
+      checkAdmin(p.p_pass);
+      db.works.forEach((w) => { if (p.p_ids.includes(w.id)) { const i = p.p_order.indexOf(w.id); w.tie = i < 0 ? 0 : p.p_ids.length - i; } });
+    },
     admin_change_password(p) {
       checkAdmin(p.p_pass);
       if ((p.p_new || '').length < 6) fail('Пароль должен быть не короче 6 символов');
@@ -409,6 +413,7 @@ export const api = {
   adminSaveSettings: (pass, s) => impl.rpc('admin_save_settings', { p_pass: pass, p: s }),
   adminRound: (pass, action) => impl.rpc('admin_round', { p_pass: pass, p_action: action }),
   adminSetReached: (pass, ids, reached) => impl.rpc('admin_set_reached', { p_pass: pass, p_ids: ids, p_reached: reached }),
+  adminSetTie: (pass, ids, order) => impl.rpc('admin_set_tie', { p_pass: pass, p_ids: ids, p_order: order }),
   adminChangePassword: (pass, np) => impl.rpc('admin_change_password', { p_pass: pass, p_new: np }),
   adminSaveNomination: (pass, n) => impl.rpc('admin_save_nomination', {
     p_pass: pass, p_id: n.id ?? null, p_title: n.title, p_description: n.description || '', p_sort: n.sort ?? 0 }),

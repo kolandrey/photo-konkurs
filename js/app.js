@@ -1,4 +1,4 @@
-import { api, isDemo, aggregate, storeKey } from './api.js?v=20261226c';
+import { api, isDemo, aggregate, storeKey } from './api.js?v=20261228a';
 
 // ============================================================ утилиты
 const $ = (s, r = document) => r.querySelector(s);
@@ -172,10 +172,11 @@ function finalScore(x, max) {
 const finalCmp = (a, b) => (b.score ?? -1) - (a.score ?? -1) || (b.full ?? -1) - (a.full ?? -1) || b.n10 - a.n10 || b.n9 - a.n9;
 // Места в финале внутри категории: [{w, avg, votes, score, full, rank, place, note, chair}]
 // place — призовое место (1–3) или null. Одному автору — не больше одного места в категории:
-// его следующая работа места не получает, оно переходит дальше. chair — полное равенство, решает председатель жюри.
+// его следующая работа места не получает, оно переходит дальше. При полном равенстве решает председатель: он выбирает
+// работу в «Итогах» (w.tie). tied — все работы с таким же результатом, chair — выбор ещё не сделан.
 function finalPlaces(list, sm, max = 10) {
   const rows = list.filter((w) => w.reached >= 3 && !w.dq).map((w) => { const x = statOf(sm, w, 3); return { w, ...x, ...finalScore(x, max) }; });
-  rows.sort((a, b) => finalCmp(a, b) || a.w.id - b.w.id);
+  rows.sort((a, b) => finalCmp(a, b) || (b.w.tie || 0) - (a.w.tie || 0) || a.w.id - b.w.id);
   const seen = new Set();
   let next = 1;
   rows.forEach((r, i) => {
@@ -191,7 +192,9 @@ function finalPlaces(list, sm, max = 10) {
   rows.forEach((r, i) => {
     if (r.score == null) return;
     const grp = rows.filter((x) => x.score != null && !finalCmp(x, r));
-    r.chair = grp.length > 1 && grp.some((x) => x.place);
+    if (grp.length < 2 || !grp.some((x) => x.place)) return;
+    r.tied = grp;
+    r.chair = grp.some((x) => x !== r && (x.w.tie || 0) === (r.w.tie || 0) && (x.place || r.place));
   });
   return rows;
 }
@@ -254,10 +257,10 @@ const PARTNERS_HTML = `<section class="partners">
     <a class="partner" href="https://www.pletenevo.ru" target="_blank" rel="noopener" title="Сайт усадьбы Плетнёво"><img src="${IMG}pletnevo.webp" alt="Усадьба Плетнёво" loading="lazy">
       <span class="pcap"><b>Усадьба Плетнёво</b><span>фермерское хозяйство</span></span></a>
     <div class="partners-amp">✦</div>
-    <a class="partner" href="https://troickiy76.cerkov.ru/letopis/" target="_blank" rel="noopener" title="Сайт Троицкого храма"><img src="${IMG}troitsa.webp?v=20261226c" alt="Троицкий храм в Троице" loading="lazy">
+    <a class="partner" href="https://troickiy76.cerkov.ru/letopis/" target="_blank" rel="noopener" title="Сайт Троицкого храма"><img src="${IMG}troitsa.webp?v=20261228a" alt="Троицкий храм в Троице" loading="lazy">
       <span class="pcap"><b>Троицкий храм</b><span>село Троица</span></span></a>
     <div class="partners-amp">✦</div>
-    <div class="partner"><img src="${IMG}dk.webp?v=20261226c" alt="Троицкий Дом культуры" loading="lazy">
+    <div class="partner"><img src="${IMG}dk.webp?v=20261228a" alt="Троицкий Дом культуры" loading="lazy">
       <span class="pcap"><b>Троицкий Дом культуры</b><span>село Троица</span></span></div>
   </div></section>`;
 async function pageHome() {
@@ -277,7 +280,7 @@ async function pageHome() {
     const sm = statMap(st.stats);
     const cats = categories(st.nominations, groups, st.works);
     body += `<h2>Итоги конкурса</h2>` + cats.map((c) => {
-      const top = finalPlaces(c.works, sm, s.max_score).filter((r) => r.place);
+      const top = finalPlaces(c.works, sm, s.max_score).filter((r) => r.place && !r.chair);
       return `<section class="card"><h3>${esc(c.title)}</h3><div class="podium">${top.map((r) => `
         <div class="pod" data-work="${r.w.id}"><img loading="lazy" ${tsrc(r.w.photo1)} alt="">
           <div><b>${medal(r.place)} ${r.place} место</b> <span class="muted small">итог ${fmt(r.score)}</span><br>${esc(workName(r.w))}<br>
@@ -379,7 +382,7 @@ async function pageLive(embed) {
     $('#lfound', main).textContent = ws.length ? (c.works.length ? `Найдено работ: ${c.works.length}` : 'Ничего не найдено. Проверьте написание имени и фамилии.') : '';
     if (!c) { $('#lgrid', main).innerHTML = ''; $('#lsum', main).textContent = ''; return; }
     const fin = new Map(cats.flatMap((x) => finalPlaces(x.works, sm, s.max_score)).map((r) => [r.w.id, r]));
-    const places = new Map([...fin].map(([id, r]) => [id, r.place]));
+    const places = new Map([...fin].map(([id, r]) => [id, r.chair ? null : r.place]));
     const cr = Math.min(Math.max(R, 1), 3);
     const key = (w) => {
       const g = stage(w, R);
@@ -978,12 +981,14 @@ async function pageAdmin(tab) {
   st.stats = aggregate(st.votes.filter((v) => st.works.some((w) => w.id === v.work_id && w.status === 'approved')));
   const pending = st.works.filter((w) => w.status === 'pending').length;
   const R = st.settings.round;
+  const tiesLeft = R < 4 ? 0 : tieGroups(categories(st.nominations, st.groups, st.works.filter((w) => w.status === 'approved')), statMap(st.stats), st.settings.max_score).filter((g) => g.open).length;
   const main = shell(st.settings.title + ' — управление', `
     <div class="admin-tabs">${Object.entries(TABS).map(([k, v]) =>
-      `<a href="#/admin/${k}" class="${k === tab ? 'on' : ''}">${v}${k === 'works' && pending ? ` <span class="pill">${pending}</span>` : ''}${k === 'rounds' && R >= 1 && R <= 3 && !st.vote_block ? ' <span class="dot"></span>' : ''}</a>`).join('')}
+      `<a href="#/admin/${k}" class="${k === tab ? 'on' : ''}">${v}${k === 'works' && pending ? ` <span class="pill">${pending}</span>` : ''}${k === 'results' && tiesLeft ? ` <span class="pill">⚖ ${tiesLeft}</span>` : ''}${k === 'rounds' && R >= 1 && R <= 3 && !st.vote_block ? ' <span class="dot"></span>' : ''}</a>`).join('')}
       <div class="admin-actions"><button class="btn small" id="vote">🗳 Голосовать</button>
       <div class="flipboard" title="Принято заявок"><span class="fb-label">Принято<br>заявок</span><span class="fb-digits" id="fbDigits"></span></div>
       <button class="btn ghost small" id="logout">Выйти</button></div></div>
+    ${tiesLeft && tab !== 'results' ? `<p class="card ties"><b>⚖ Равные баллы: нужно выбрать победителя (${tiesLeft}).</b> <a class="btn" href="#/admin/results">Выбрать</a></p>` : ''}
     <div id="tab"></div>`, { live: st.settings.live_public });
   flipCounter($('#fbDigits', main), st.works.filter((w) => w.status === 'approved').length);
   $('#logout').onclick = () => { ss.del(PASS_KEY); location.hash = '#/'; };
@@ -1447,7 +1452,7 @@ function adminRounds({ pass, st, el, reload }) {
       <li><b>Финал (3 тур).</b> Жюри ставит финалистам баллы от 1 до ${s.max_score}. Итог — среднее без самой высокой и самой низкой оценки.
         В каждой категории одно 1-е, одно 2-е и одно 3-е место; место дают при итоге не ниже ${MIN_PRIZE}.
         Одному автору — не больше одного места в категории. При равном итоге выше тот, у кого больше среднее по всем оценкам,
-        потом — больше оценок «${s.max_score}», потом «${s.max_score - 1}»; если и это равно — решает председатель жюри.</li>
+        потом — больше оценок «${s.max_score}», потом «${s.max_score - 1}»; если и это равно — победителя выбирает председатель во вкладке «Итоги».</li>
       <li>Категория — это возрастная группа и номинация: например, «Школьники 7–12 лет · Храмы». В каждой свои 1, 2 и 3 место.
         Маленькую категорию можно сразу перевести в финал во вкладке «Итоги».</li>
       <li>Голосование идёт с момента, когда тур открыт. Когда все члены жюри проголосуют по всем работам тура
@@ -1498,6 +1503,38 @@ function adminRounds({ pass, st, el, reload }) {
   };
 }
 
+// ---------- Равные баллы: председатель выбирает, кому место
+// Группы работ с одинаковым результатом: [{title, rows, chosen: [id по порядку], open, place — какое место сейчас решается}]
+function tieGroups(cats, sm, max) {
+  return cats.flatMap((c) => {
+    const rows = finalPlaces(c.works, sm, max), seen = new Set(), out = [];
+    rows.forEach((r) => {
+      if (!r.tied || seen.has(r)) return;
+      r.tied.forEach((x) => seen.add(x));
+      const chosen = r.tied.filter((x) => x.w.tie).map((x) => x.w.id);
+      const open = r.tied.some((x) => x.chair);
+      out.push({ title: c.title, rows: r.tied, chosen, open, place: r.tied.find((x) => x.place && (open ? !x.w.tie : true))?.place });
+    });
+    return out;
+  });
+}
+function tiesHtml(ties) {
+  if (!ties.length) return '';
+  const left = ties.filter((g) => g.open).length;
+  return `<div class="card ties"><h2>⚖ Равные баллы: выберите победителя</h2>
+    <p class="${left ? 'warn-text' : 'ok-text'}"><b>${left ? `Осталось решить: ${left}` : '✔ Всё решено'}</b></p>
+    ${ties.map((g, i) => `<section class="tie"><h3>${esc(g.title)}${g.open ? ` — кому ${g.place} место?` : ''}</h3>
+      <div class="tie-row">${g.rows.map((r) => {
+        const won = r.place && !r.chair, w = r.w;
+        return `<div class="tie-card ${won ? 'won' : ''}">
+          <div class="tie-ph">${[w.photo1, w.photo2].filter(Boolean).map((p) => `<img loading="lazy" ${tsrc(p)} data-zoom="${esc(p)}" alt="">`).join('')}</div>
+          <b>${esc(w.author)}</b><span class="muted small">№${w.id} ${esc(w.title || '')}${w.age ? ' · ' + esc(w.age) : ''}<br>итог ${fmt(r.score)}</span>
+          ${won ? `<b class="ok-text">${medal(r.place)} ${r.place} место</b>`
+            : g.open && !w.tie && !r.note ? `<button class="btn" data-tie="${i}" data-id="${w.id}">Выбрать: ${g.place} место</button>` : '<span class="muted">Без места</span>'}</div>`;
+      }).join('')}</div>
+      ${g.chosen.length ? `<button class="btn ghost small" data-tie="${i}">↩ Отменить выбор</button>` : ''}</section>`).join('')}</div>`;
+}
+
 // ---------- Итоги
 function adminResults({ pass, st, el, reload }) {
   const R = st.settings.round;
@@ -1522,7 +1559,8 @@ function adminResults({ pass, st, el, reload }) {
       .sort((a, b) => b.w.reached - a.w.reached || (a.place ?? 1e9) - (b.place ?? 1e9) || (a.f?.rank ?? 1e9) - (b.f?.rank ?? 1e9)
         || statOf(sm, b.w, b.w.reached).votes - statOf(sm, a.w, a.w.reached).votes || a.w.id - b.w.id);
   };
-  el.innerHTML = `<div class="toolbar"><button class="btn" id="csv">⬇ Скачать таблицу (Excel)</button>
+  const ties = tieGroups(cats, sm, st.settings.max_score);
+  el.innerHTML = `${R >= 4 ? tiesHtml(ties) : ''}<div class="toolbar"><button class="btn" id="csv">⬇ Скачать таблицу (Excel)</button>
     <span class="muted">${roundTitle(R)}. «Дошла до» можно поправить вручную.<br>${FINAL_RULE(st.settings.max_score)}<br>
       В колонках жюри: <b>1т</b> — 1 тур (✔ — проходит, ✖ — не проходит), <b>2т</b> — 2 тур (✔ — проходит, ✖ — не проходит); 👁 — открыл без решения, — — не открывал, <b>ф</b> — балл в финале.</span></div>
     ${cats.map((c) => `<div class="card"><h2>${esc(c.title)} <span class="muted small">${c.works.length} работ</span>
@@ -1532,7 +1570,7 @@ function adminResults({ pass, st, el, reload }) {
         ${jurors.map((j) => `<th class="small">${esc(j.name)}</th>`).join('')}</tr></thead><tbody>
       ${sorted(c).map(({ w, f, place }) => {
         const s1 = statOf(sm, w, 1), s2 = statOf(sm, w, 2), s3 = statOf(sm, w, 3);
-        return `<tr class="${place ? 'top' : ''}"><td>${place ? medal(place) + ' ' + place : '—'}${f?.note ? `<br><small class="muted">${f.note}</small>` : ''}${f?.chair ? '<br><small class="warn-text">⚖ равенство — решает председатель жюри</small>' : ''}</td>
+        return `<tr class="${place ? 'top' : ''}"><td>${f?.chair ? '⚖' : place ? medal(place) + ' ' + place : '—'}${f?.note ? `<br><small class="muted">${f.note}</small>` : ''}${f?.chair ? '<br><small class="warn-text">равные баллы — нужен выбор</small>' : f?.tied ? '<br><small class="muted">выбор председателя</small>' : ''}</td>
         <td><img class="thumb" loading="lazy" ${tsrc(w.photo1)} data-zoom="${esc(w.photo1)}" alt=""></td>
         <td><b>№${w.id} ${esc(w.title)}</b><br><span class="muted small">${esc(w.author)}${w.age ? ', ' + esc(w.age) : ''} · ${esc(nomTitles(w, st.nominations))}</span>
           <br>${stageHtml(w, R)}</td>
@@ -1544,6 +1582,15 @@ function adminResults({ pass, st, el, reload }) {
       }).join('')}
       </tbody></table></div></div>`).join('') || '<div class="card muted">Нет принятых работ.</div>'}`;
   el.onclick = async (e) => {
+    const t = e.target.closest('[data-tie]');
+    if (t) {
+      const g = ties[Number(t.dataset.tie)], id = Number(t.dataset.id) || 0, r = g.rows.find((x) => x.w.id === id);
+      if (!confirm(r ? `${g.place} место — ${r.w.author}, №${id}?` : 'Отменить выбор?')) return;
+      t.disabled = true;
+      try { await api.adminSetTie(pass, g.rows.map((x) => x.w.id), r ? [...g.chosen, id] : []); publicCache = null; toast(r ? 'Победитель выбран' : 'Выбор отменён'); reload(); }
+      catch (er) { t.disabled = false; showErr(er); }
+      return;
+    }
     const b = e.target.closest('[data-tofinal]'); if (!b) return;
     const c = cats.find((x) => x.key === b.dataset.tofinal);
     const ids = c.works.filter((w) => w.reached < 3 && !w.dq).map((w) => w.id);
@@ -1560,7 +1607,7 @@ function adminResults({ pass, st, el, reload }) {
       '«Проходит» в 1 туре', '«Проходит» во 2 туре', 'Итог финала (без высшей и низшей)', 'Средний по всем оценкам', 'Оценок в финале', ...jurors.flatMap((j) => [`${j.name}: 1 тур`, `${j.name}: 2 тур`, `${j.name}: финал`])]];
     cats.forEach((c) => sorted(c).forEach(({ w, f, place }) => {
       const s3 = statOf(sm, w, 3);
-      out.push([c.title, place ?? '', [f?.note, f?.chair ? 'равенство — решает председатель' : ''].filter(Boolean).join('; '),
+      out.push([c.title, f?.chair ? '' : place ?? '', [f?.note, f?.chair ? 'равные баллы — нужен выбор председателя' : f?.tied ? 'выбор председателя при равных баллах' : ''].filter(Boolean).join('; '),
         w.id, w.title, w.author, w.age, nomTitles(w, st.nominations), w.contact, w.reached,
         statOf(sm, w, 1).votes, w.reached >= 2 ? statOf(sm, w, 2).votes : '', f?.score == null ? '' : fmt(f.score), f?.full == null ? '' : fmt(f.full),
         w.reached >= 3 ? s3.votes : '', ...jurors.flatMap((j) => [1, 2, 3].map((r) => String(markOf(j.id, w, r)).replace('👁', 'открыл').replace('—', 'не открыл').replace('✔', 'проходит').replace('✖', 'не проходит')))]);
