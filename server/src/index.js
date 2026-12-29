@@ -86,6 +86,12 @@ export class Contest extends DurableObject {
       this.saveSettings({ age_groups: 'До 7 лет\n7–14 лет\n15–17 лет',
         intro: this.settings.intro === 'Для детей от 0 до 15 лет' ? 'Для детей и подростков до 18 лет' : this.settings.intro });
     }
+    // 29.12.2026: возраст не ограничен, добавлена группа взрослых. Выполняется один раз.
+    if (this.settings?.age_groups === 'До 7 лет\n7–14 лет\n15–17 лет' && ![...this.sql.exec("select 1 from kv where k = 'mig:adults'")].length) {
+      this.put('mig:adults', true);
+      this.saveSettings({ age_groups: this.settings.age_groups + '\n18 лет и старше',
+        intro: this.settings.intro === 'Для детей и подростков до 18 лет' ? 'Для детей и взрослых, возраст не ограничен' : this.settings.intro });
+    }
   }
   put(k, d) { this.sql.exec('insert into kv (k, v) values (?, ?) on conflict (k) do update set v = excluded.v', k, JSON.stringify(d)); }
   del(k) { this.sql.exec('delete from kv where k = ?', k); }

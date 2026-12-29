@@ -1,4 +1,4 @@
-import { api, isDemo, aggregate, storeKey } from './api.js?v=20261228a';
+import { api, isDemo, aggregate, storeKey } from './api.js?v=20261229a';
 
 // ============================================================ утилиты
 const $ = (s, r = document) => r.querySelector(s);
@@ -15,9 +15,11 @@ document.addEventListener('error', (e) => {
 }, true);
 // настройки этого конкурса (js/config.js или страница конкурса, например kostum/index.html)
 const CFG = window.CONTEST_CONFIG || {};
-const KIDS = !!CFG.kids; // детский конкурс: заявку за ребёнка подаёт родитель, фотография одна
+const KIDS = !!CFG.kids; // конкурс костюма: фотография одна, за ребёнка заявку подаёт родитель
+const ageText = (v) => { const n = parseInt(v, 10), d = n % 10, h = n % 100; // «5» → «5 лет»
+  return !(n >= 0) ? '' : n === 0 ? 'до 1 года' : `${n} ${h > 10 && h < 15 ? 'лет' : d === 1 ? 'год' : d > 1 && d < 5 ? 'года' : 'лет'}`; };
 // возрастная группа по возрасту: groupByAge = [[меньше скольких лет, 'группа'], …]
-const groupByAge = (age) => CFG.groupByAge?.find(([lim]) => (parseInt(age, 10) || 0) < lim)?.[1];
+const groupByAge = (age) => CFG.groupByAge?.find(([lim]) => (/^до 1 /.test(age) ? 0 : parseInt(age, 10) || 0) < lim)?.[1];
 const IMG = (CFG.assets || '') + 'img/';
 const mem = {};
 const ss = { // sessionStorage, который не падает в «песочницах»
@@ -257,10 +259,10 @@ const PARTNERS_HTML = `<section class="partners">
     <a class="partner" href="https://www.pletenevo.ru" target="_blank" rel="noopener" title="Сайт усадьбы Плетнёво"><img src="${IMG}pletnevo.webp" alt="Усадьба Плетнёво" loading="lazy">
       <span class="pcap"><b>Усадьба Плетнёво</b><span>фермерское хозяйство</span></span></a>
     <div class="partners-amp">✦</div>
-    <a class="partner" href="https://troickiy76.cerkov.ru/letopis/" target="_blank" rel="noopener" title="Сайт Троицкого храма"><img src="${IMG}troitsa.webp?v=20261228a" alt="Троицкий храм в Троице" loading="lazy">
+    <a class="partner" href="https://troickiy76.cerkov.ru/letopis/" target="_blank" rel="noopener" title="Сайт Троицкого храма"><img src="${IMG}troitsa.webp?v=20261229a" alt="Троицкий храм в Троице" loading="lazy">
       <span class="pcap"><b>Троицкий храм</b><span>село Троица</span></span></a>
     <div class="partners-amp">✦</div>
-    <div class="partner"><img src="${IMG}dk.webp?v=20261228a" alt="Троицкий Дом культуры" loading="lazy">
+    <div class="partner"><img src="${IMG}dk.webp?v=20261229a" alt="Троицкий Дом культуры" loading="lazy">
       <span class="pcap"><b>Троицкий Дом культуры</b><span>село Троица</span></span></div>
   </div></section>`;
 async function pageHome() {
@@ -437,10 +439,10 @@ function workFormHtml(w, noms, groups, { admin = false } = {}) {
   if (w.age_group && !gl.includes(w.age_group)) gl.push(w.age_group);
   return `<form class="work-form">
     <div class="row2">
-      <label>${KIDS ? 'Имя и фамилия ребёнка (участника)' : 'Автор (имя и фамилия)'} *<input name="author" required maxlength="200" value="${esc(w.author)}" placeholder="например, Мария Иванова">
+      <label>${KIDS ? 'Имя и фамилия участника' : 'Автор (имя и фамилия)'} *<input name="author" required maxlength="200" value="${esc(w.author)}" placeholder="например, Мария Иванова">
         ${admin ? '<span class="dup-hint"></span>' : ''}</label>
-      ${KIDS && !admin ? `<label>Сколько лет ребёнку *<select name="age" required><option value="">— выберите —</option>
-        ${['до 1 года', ...Array.from({ length: CFG.maxAge }, (_, i) => `${i + 1} ${i === 0 ? 'год' : i < 4 ? 'года' : 'лет'}`)].map((a) => `<option>${a}</option>`).join('')}</select></label>`
+      ${KIDS && !admin ? `<label>Сколько лет участнику *<input name="age" type="number" inputmode="numeric" min="0" max="${CFG.maxAge}" step="1" required placeholder="например, 9">
+        <small class="muted">Малышам до года поставьте 0</small></label>`
     : `<label>Возраст<input name="age" maxlength="50" value="${esc(w.age)}" placeholder="например, 9 лет"></label>`}
     </div>
     ${gl.length && (admin || !CFG.groupByAge) ? `<label>Возрастная группа ${admin ? '' : '*'}<select name="age_group" ${admin ? '' : 'required'}>
@@ -457,15 +459,15 @@ function workFormHtml(w, noms, groups, { admin = false } = {}) {
     <label>${KIDS ? 'Название композиции' : 'Название работы'} ${admin ? '' : '*'}<input name="title" maxlength="300" value="${esc(w.title)}" ${KIDS ? 'placeholder="например, Рождественский ангел"' : ''} ${admin ? '' : 'required'}></label>
     ${KIDS && !admin ? '' : `<label>Описание ${admin || KIDS ? '' : '*'}<textarea name="description" rows="4" maxlength="5000" ${admin || KIDS ? '' : 'required'}>${esc(w.description)}</textarea></label>`}
     <div class="row2 photos-pick">${photo(1, w.photo1, true)}${KIDS ? '' : photo(2, w.photo2, false)}</div>
-    ${KIDS && !admin ? '<p class="muted small">Одна цветная фотография, снятая днём или при хорошем освещении. Выберите исходный снимок из телефона или фотоаппарата, а не скриншот и не картинку из мессенджера: победителям мы печатаем фото, и нужно хорошее качество.</p>' : ''}
+    ${KIDS && !admin ? '<p class="muted small">Одна цветная фотография, снятая днём или при хорошем освещении. Выберите исходный снимок из телефона или фотоаппарата, а не скриншот и не картинку из мессенджера: за 1 место мы печатаем фото, и нужно хорошее качество.</p>' : ''}
     ${admin ? `<label class="check flag-incomplete"><input type="checkbox" name="incomplete" ${w.incomplete ? 'checked' : ''}> ⚠ Неполные данные <small class="muted">— строка будет подсвечена красным, пока не снимете галочку</small></label>
     <label class="check"><input type="checkbox" name="dq" ${w.dq ? 'checked' : ''}> «Д» — дисквалифицирована <small class="muted">— снимается с голосования</small></label>` : ''}
     ${admin ? `<label>Статус<select name="status">${Object.entries(STATUS).map(([k, v]) =>
       `<option value="${k}" ${(w.status || 'approved') === k ? 'selected' : ''}>${v}</option>`).join('')}</select></label>`
     : `<div class="consents">${KIDS ? `<label class="check"><input type="checkbox" name="agree_photo" required> Подтверждаю: фото снято днём или при хорошем освещении, не обработано в фотошопе и сделано без искусственного интеллекта; все, кто на снимке, в костюмах; это не герои Диснея и Голливуда и не военные костюмы *</label>
-      ` : ''}<label class="check"><input type="checkbox" name="agree_rules" required> ${KIDS ? 'Я родитель или законный представитель ребёнка и согласен(на) с условиями конкурса *' : 'Я согласен(на) с условиями конкурса и публикацией работ *'}</label>
-      ${KIDS ? `<label class="check"><input type="checkbox" name="agree_publish" required> <span><b>Разрешаю публиковать фото ребёнка</b> с его именем, фамилией и возрастом. Если на снимке есть другие дети, их родители тоже разрешают *</span></label>
-      ` : ''}<label class="check"><input type="checkbox" name="agree_pd" required> Я согласен(на) на обработку ${KIDS ? 'моих персональных данных и данных ребёнка' : 'персональных данных'} *</label></div>`}
+      ` : ''}<label class="check"><input type="checkbox" name="agree_rules" required> ${KIDS ? 'Я согласен(на) с условиями конкурса. Если участнику нет 18 лет, я его родитель или законный представитель *' : 'Я согласен(на) с условиями конкурса и публикацией работ *'}</label>
+      ${KIDS ? `<label class="check"><input type="checkbox" name="agree_publish" required> <span><b>Разрешаю публиковать фото участника</b> (моё или моего ребёнка) с именем, фамилией и возрастом. Если на снимке есть другие люди, они тоже разрешают, а за детей — их родители *</span></label>
+      ` : ''}<label class="check"><input type="checkbox" name="agree_pd" required> Я согласен(на) на обработку ${KIDS ? 'моих персональных данных и данных участника' : 'персональных данных'} *</label></div>`}
     <div class="progress hidden"><div></div></div>
     <button class="btn big" type="submit">${admin ? 'Сохранить' : 'Отправить работу'}</button>
   </form>`;
@@ -560,7 +562,7 @@ async function composePieces({ bmp, axis, segs, removed }) {
 async function readWorkForm(form, existing = {}, { requireNom = false } = {}) {
   const fd = new FormData(form);
   const noms = fd.getAll('nom').map(Number);
-  if (fd.get('author').trim().split(/\s+/).length < 2) throw new Error(KIDS ? 'Укажите имя и фамилию ребёнка' : 'Укажите имя и фамилию автора');
+  if (fd.get('author').trim().split(/\s+/).length < 2) throw new Error(KIDS ? 'Укажите имя и фамилию участника' : 'Укажите имя и фамилию автора');
   if (requireNom && $$('input[name=nom]', form).length && !noms.length) throw new Error('Выберите номинацию');
   if (form.agree_rules) { // форма участника
     const email = (fd.get('email') || '').trim();
@@ -597,7 +599,7 @@ async function readWorkForm(form, existing = {}, { requireNom = false } = {}) {
     if (!urls[0] && urls[1]) { urls[0] = urls[1]; urls[1] = null; }
     return {
       ...existing,
-      author: fd.get('author').trim().replace(/\s+/g, ' '), age: fd.get('age').trim(), contact: fd.has('email') ? [fd.get('email'), fd.get('phone')].map((x) => (x || '').trim()).filter(Boolean).join(', ') : (fd.get('contact') || '').trim(),
+      author: fd.get('author').trim().replace(/\s+/g, ' '), age: KIDS && form.agree_rules ? ageText(fd.get('age')) : fd.get('age').trim(), contact: fd.has('email') ? [fd.get('email'), fd.get('phone')].map((x) => (x || '').trim()).filter(Boolean).join(', ') : (fd.get('contact') || '').trim(),
       title: fd.get('title').trim(), description: (fd.get('description') || '').trim(), age_group: (fd.get('age_group') ?? existing.age_group ?? groupByAge(fd.get('age')) ?? '').trim(),
       nominations: noms, photo1: urls[0], photo2: urls[1],
       status: fd.get('status') || existing.status,
@@ -618,7 +620,7 @@ async function pageSubmit() {
   }
   const main = shell(s.title, `<div class="narrow">${PARTNERS_HTML.replace('class="partners"', 'class="partners mini tiny"')}</div>
     <div class="card narrow"><h1>Подать работу</h1>
-    <p class="muted">Заполните форму и прикрепите ${KIDS ? 'фотографию ребёнка в костюме' : 'фотографии работы'}. Поля со звёздочкой обязательны.</p>
+    <p class="muted">Заполните форму и прикрепите ${KIDS ? 'фотографию участника в костюме' : 'фотографии работы'}. Поля со звёздочкой обязательны.</p>
     ${subUntil(s) ? `<p><b>${esc(untilText(s))}</b></p>` : ''}
     ${workFormHtml(null, st.nominations, groupsOf(s))}</div>`, { live: s.live_public });
   const form = $('form', main);
