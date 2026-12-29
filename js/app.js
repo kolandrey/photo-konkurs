@@ -1,4 +1,4 @@
-import { api, isDemo, aggregate, storeKey } from './api.js?v=20261229a';
+import { api, isDemo, aggregate, storeKey } from './api.js?v=20261229b';
 
 // ============================================================ утилиты
 const $ = (s, r = document) => r.querySelector(s);
@@ -223,7 +223,7 @@ function shell(title, inner, { nav = true, live = false, bare = false } = {}) {
   document.body.classList.toggle('bare', bare);
   app.innerHTML = `${demo}
     ${bare ? '' : `<header class="top"><a href="#/" class="brand">${CFG.icon || '📷'} ${esc(title)}</a>
-      ${nav ? `<nav><a href="#/">Главная</a>${live ? '<a href="#/live">Ход голосования</a>' : ''}<a href="#/submit">Подать работу</a></nav>` : ''}</header>`}
+      ${nav ? `<nav><a href="#/">Главная</a>${live ? '<a href="#/live">Ход голосования</a>' : ''}<a href="#/submit">Подать работу</a>${CFG.adminInMenu ? `<a class="btn small" href="#/admin">${ss.get(PASS_KEY) ? 'Управление' : 'Вход для организаторов'}</a>` : ''}</nav>` : ''}</header>`}
     <main>${inner}</main>
     <footer><div class="foot-partners">При поддержке фермерского хозяйства «Усадьба Плетнёво», Троицкого храма в селе Троица и Троицкого Дома культуры</div>
       <a href="#/admin">Вход для организаторов</a></footer>`;
@@ -259,10 +259,10 @@ const PARTNERS_HTML = `<section class="partners">
     <a class="partner" href="https://www.pletenevo.ru" target="_blank" rel="noopener" title="Сайт усадьбы Плетнёво"><img src="${IMG}pletnevo.webp" alt="Усадьба Плетнёво" loading="lazy">
       <span class="pcap"><b>Усадьба Плетнёво</b><span>фермерское хозяйство</span></span></a>
     <div class="partners-amp">✦</div>
-    <a class="partner" href="https://troickiy76.cerkov.ru/letopis/" target="_blank" rel="noopener" title="Сайт Троицкого храма"><img src="${IMG}troitsa.webp?v=20261229a" alt="Троицкий храм в Троице" loading="lazy">
+    <a class="partner" href="https://troickiy76.cerkov.ru/letopis/" target="_blank" rel="noopener" title="Сайт Троицкого храма"><img src="${IMG}troitsa.webp?v=20261229b" alt="Троицкий храм в Троице" loading="lazy">
       <span class="pcap"><b>Троицкий храм</b><span>село Троица</span></span></a>
     <div class="partners-amp">✦</div>
-    <div class="partner"><img src="${IMG}dk.webp?v=20261229a" alt="Троицкий Дом культуры" loading="lazy">
+    <div class="partner"><img src="${IMG}dk.webp?v=20261229b" alt="Троицкий Дом культуры" loading="lazy">
       <span class="pcap"><b>Троицкий Дом культуры</b><span>село Троица</span></span></div>
   </div></section>`;
 async function pageHome() {
@@ -276,6 +276,8 @@ async function pageHome() {
     <p>${subOpen(s) ? `<a class="btn big" href="#/submit">📤 Подать работу</a>` : `<span class="muted">${esc(CFG.closedText && !s.submissions_open && s.round < 1 ? CFG.closedText : 'Приём работ закрыт.')}</span>`}
     ${s.live_public ? ` <a class="btn big ghost" href="#/live">📊 Ход голосования</a>` : ''}</p></section>
     ${CFG.rules ? `<section class="card"><h2>Условия конкурса</h2><ul class="rules">${CFG.rules.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></section>` : ''}
+    ${CFG.sample ? `<section class="card"><h2>${esc(CFG.sample.title)}</h2>
+      <img class="sample" src="${esc(CFG.sample.img)}" data-zoom="${esc(CFG.sample.img)}" loading="lazy" width="1200" height="1697" alt="${esc(CFG.sample.title)}" title="Нажмите, чтобы увеличить"></section>` : ''}
     ${PARTNERS_HTML}`;
 
   if (s.results_public && st.stats) {

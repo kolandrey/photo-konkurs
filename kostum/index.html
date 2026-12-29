@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Фотоконкурс «Рождественский костюм»</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>⭐</text></svg>">
-  <link rel="stylesheet" href="../css/style.css?v=20261229a">
+  <link rel="stylesheet" href="../css/style.css?v=20261229b">
   <style>:root { --bg: #eef3f8; --line: #d8e2ec; --accent: #28598a; --accent-2: #4a80b5; } .rules { margin: 0; padding-left: 1.2em; } .rules li { margin: .35em 0; }</style>
 </head>
 <body>
@@ -23,7 +23,10 @@
       groupByAge: [[7, 'До 7 лет'], [15, '7–14 лет'], [18, '15–17 лет'], [999, '18 лет и старше']], // названия — как в «Номинации и группы»
       photoSide: 3200,
       closedText: 'Приём работ скоро откроется.',
+      adminInMenu: true, // кнопка входа для организаторов — в верхнем меню, а не только внизу страницы
+      sample: { title: 'Образец диплома', img: '../img/kostum-diplom.webp' },
       rules: [
+        'Работы принимаются с 29 декабря 2026 года по 13 января 2027 года включительно.',
         'Возраст участников не ограничен. За детей до 18 лет заявку подаёт родитель или законный представитель.',
         'Четыре возрастные категории: до 7 лет, 7–14 лет, 15–17 лет, 18 лет и старше. Места в каждой присуждаются отдельно.',
         'Приветствуется рождественская тематика. Костюм может быть изготовлен самостоятельно или родителями.',
@@ -36,7 +39,7 @@
       ],
     };
   </script>
-  <script type="module" src="../js/app.js?v=20261229a"></script>
+  <script type="module" src="../js/app.js?v=20261229b"></script>
   <noscript>Для работы сайта нужно включить JavaScript.</noscript>
 </body>
 </html>
