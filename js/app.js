@@ -1,4 +1,4 @@
-import { api, isDemo, aggregate, storeKey } from './api.js?v=20261229b';
+import { api, isDemo, aggregate, storeKey } from './api.js?v=20261229c';
 
 // ============================================================ утилиты
 const $ = (s, r = document) => r.querySelector(s);
@@ -259,10 +259,10 @@ const PARTNERS_HTML = `<section class="partners">
     <a class="partner" href="https://www.pletenevo.ru" target="_blank" rel="noopener" title="Сайт усадьбы Плетнёво"><img src="${IMG}pletnevo.webp" alt="Усадьба Плетнёво" loading="lazy">
       <span class="pcap"><b>Усадьба Плетнёво</b><span>фермерское хозяйство</span></span></a>
     <div class="partners-amp">✦</div>
-    <a class="partner" href="https://troickiy76.cerkov.ru/letopis/" target="_blank" rel="noopener" title="Сайт Троицкого храма"><img src="${IMG}troitsa.webp?v=20261229b" alt="Троицкий храм в Троице" loading="lazy">
+    <a class="partner" href="https://troickiy76.cerkov.ru/letopis/" target="_blank" rel="noopener" title="Сайт Троицкого храма"><img src="${IMG}troitsa.webp?v=20261229c" alt="Троицкий храм в Троице" loading="lazy">
       <span class="pcap"><b>Троицкий храм</b><span>село Троица</span></span></a>
     <div class="partners-amp">✦</div>
-    <div class="partner"><img src="${IMG}dk.webp?v=20261229b" alt="Троицкий Дом культуры" loading="lazy">
+    <div class="partner"><img src="${IMG}dk.webp?v=20261229c" alt="Троицкий Дом культуры" loading="lazy">
       <span class="pcap"><b>Троицкий Дом культуры</b><span>село Троица</span></span></div>
   </div></section>`;
 async function pageHome() {
@@ -447,6 +447,9 @@ function workFormHtml(w, noms, groups, { admin = false } = {}) {
         <small class="muted">Малышам до года поставьте 0</small></label>`
     : `<label>Возраст<input name="age" maxlength="50" value="${esc(w.age)}" placeholder="например, 9 лет"></label>`}
     </div>
+    ${CFG.groupByAge && !admin ? `<div class="age-cats"><b>Возрастная категория</b>
+      <div class="chips">${CFG.groupByAge.map(([, g]) => `<span class="chip" data-g="${esc(g)}">${esc(g)}</span>`).join('')}</div>
+      <small class="muted" aria-live="polite"></small></div>` : ''}
     ${gl.length && (admin || !CFG.groupByAge) ? `<label>Возрастная группа ${admin ? '' : '*'}<select name="age_group" ${admin ? '' : 'required'}>
       <option value="">— выберите —</option>${gl.map((g) => `<option ${w.age_group === g ? 'selected' : ''}>${esc(g)}</option>`).join('')}</select></label>` : ''}
     ${noms.length ? `<fieldset><legend>Номинация ${admin ? '' : '*'}</legend>
@@ -475,6 +478,16 @@ function workFormHtml(w, noms, groups, { admin = false } = {}) {
   </form>`;
 }
 
+// категория подсвечивается сама, как только указан возраст
+function bindAgeCats(form) {
+  const box = $('.age-cats', form); if (!box) return;
+  const draw = () => {
+    const inp = form.elements.age, g = inp.value !== '' && inp.validity.valid ? groupByAge(inp.value) : null;
+    $$('.chip', box).forEach((c) => c.classList.toggle('on', c.dataset.g === g));
+    $('small', box).textContent = g ? `Ваша категория: ${g}` : 'Выберется сама, когда укажете возраст участника';
+  };
+  form.elements.age.addEventListener('input', draw); draw();
+}
 function bindPhotoPreviews(form) {
   $$('.photo-pick input', form).forEach((inp) => inp.addEventListener('change', () => {
     const f = inp.files[0]; const pick = inp.closest('.photo-pick'); const img = $('.preview', pick);
@@ -627,6 +640,7 @@ async function pageSubmit() {
     ${workFormHtml(null, st.nominations, groupsOf(s))}</div>`, { live: s.live_public });
   const form = $('form', main);
   bindPhotoPreviews(form);
+  bindAgeCats(form);
   form.onsubmit = async (e) => {
     e.preventDefault();
     const btn = $('button[type=submit]', form);
